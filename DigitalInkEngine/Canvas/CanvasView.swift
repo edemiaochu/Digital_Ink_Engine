@@ -153,12 +153,13 @@ final class CanvasView: UIView {
 
     @objc private func handleEnterBackground() {
         writeDiagnostics(force: true)
-        exportCanvasSnapshot()
+        saveSnapshot()
     }
 
-    private func exportCanvasSnapshot() {
+    @discardableResult
+    func saveSnapshot() -> URL? {
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return
+            return nil
         }
 
         let format = UIGraphicsImageRendererFormat.default()
@@ -182,11 +183,22 @@ final class CanvasView: UIView {
             )
         }
 
-        guard let data = image.pngData() else { return }
-        try? data.write(
-            to: documents.appendingPathComponent("canvas-snapshot.png"),
-            options: .atomic
-        )
+        guard let data = image.pngData() else { return nil }
+        let url = documents.appendingPathComponent("canvas-snapshot.png")
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return nil
+        }
+
+        if let lastStroke = completedStrokes.last,
+           let strokeData = try? JSONEncoder().encode(lastStroke) {
+            try? strokeData.write(
+                to: documents.appendingPathComponent("last-stroke.json"),
+                options: .atomic
+            )
+        }
+        return url
     }
 
     private func inkTouch(from touches: Set<UITouch>) -> UITouch? {

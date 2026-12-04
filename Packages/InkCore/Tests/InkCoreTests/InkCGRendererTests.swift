@@ -56,6 +56,43 @@ final class InkCGRendererTests: XCTestCase {
         XCTAssertTrue(rendered.isDot, "Sub-pixel clustered points should render as a filled dot, not a stroked ring")
     }
 
+    func testFastArcSnapshot() throws {
+        var stroke = InkStroke(brushID: "pen", color: .black, width: 8)
+        let center = CGPoint(x: 128, y: 128)
+        let radius: CGFloat = 90
+        let angles = stride(from: -90.0, through: 90.0, by: 30.0)
+        for (index, degrees) in angles.enumerated() {
+            let radians = degrees * .pi / 180
+            stroke.append(InkPoint(
+                x: Float(center.x + radius * cos(radians)),
+                y: Float(center.y + radius * sin(radians)),
+                timestamp: Double(index),
+                pressure: 0.5,
+                altitude: 1,
+                azimuth: 0
+            ))
+        }
+        stroke.finalize()
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: format)
+        let image = renderer.image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+            InkCGRenderer.draw(
+                strokes: [stroke],
+                activeStroke: nil,
+                in: context.cgContext,
+                transform: PageTransform()
+            )
+        }
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fast-arc.png")
+        try XCTUnwrap(image.pngData()).write(to: url)
+        print("FAST_ARC_SNAPSHOT=\(url.path)")
+    }
+
     func testSinglePointDrawsDot() throws {
         var stroke = InkStroke(brushID: "pen", color: .black, width: 10)
         stroke.append(InkPoint(x: 32, y: 32, timestamp: 0, pressure: 0.5, altitude: 1, azimuth: 0))

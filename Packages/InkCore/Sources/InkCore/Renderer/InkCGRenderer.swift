@@ -63,9 +63,12 @@ public enum InkCGRenderer {
             }
         }
 
-        path.move(to: simplifiedFirst)
-        for point in simplified.dropFirst() {
-            path.addLine(to: point)
+        // Draw each segment as its own round-capped subpath. A single stroked
+        // polyline can self-intersect on the inside of sharp/fast turns and
+        // leave a ring-shaped hole; opaque round caps cover the joins instead.
+        for index in 1..<simplified.count {
+            path.move(to: simplified[index - 1])
+            path.addLine(to: simplified[index])
         }
         return RenderedStrokePath(path: path, isDot: false)
     }

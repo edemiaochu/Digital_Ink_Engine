@@ -63,9 +63,9 @@ delivery: push-merge
 ## 阻塞
 
 - 阶段：1A
-- 现象 / 命令 / 错误：用户反馈“写多了有点卡，最后一笔位置有点飘”，随后反馈“画弧时内侧有环形阴影”。已修复：活动笔迹改 CAShapeLayer；估计属性不再改位置；子像素密集点坍缩为实心点而非描边圆环；路径按 0.75 pt 简化；后台导出 canvas-snapshot.png。
-- 已尝试：13 个单元测试、Renderer 冒烟、UI 冒烟通过；真机 build/install/launch 成功；重新安装修复版本。
-- 需要用户决定或提供：在 iPad 上画弧复测环影与卡顿；画完后切到后台（触发快照），回复“完成”。随后运行 `INK_DEVICE_ID=00008027-000C106C3A3A402E ./Scripts/export-metrics.sh --device`，检查 `canvas-snapshot.png` 与 `input-diagnostics.json`。
+- 现象 / 命令 / 错误：用户反馈快速直线“抬笔瞬间多画一点”。真机数据（`last-stroke.json`）：35 点、4 ms 间隔、线段中位数 10.7 pt、最后一段 11.7 pt、无反转/重复。判定为最后一次真实采样在抬笔时补画，不是重复绘制；计划在阶段 2B predicted touches 中缓解。
+- 已尝试：13+1 个单元测试、Renderer 冒烟、UI 冒烟通过；真机快照与最后一笔坐标已导出；环影已修复。
+- 需要用户决定或提供：确认是否接受该现象为 P0 已知限制并继续 1B/2A/2B；阶段 1A 的 10 分钟连续书写验收可与 1B 的 HUD 一起补做。
 
 ## Follow-ups
 
