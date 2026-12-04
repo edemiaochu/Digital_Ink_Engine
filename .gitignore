@@ -1,0 +1,21 @@
+# Build artifacts
+build/
+DerivedData/
+*.xcresult
+
+# Generated project (XcodeGen output)
+*.xcodeproj
+
+# Local tooling and exports
+tools/
+artifacts/
+
+# macOS / Xcode user state
+.DS_Store
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Secrets / local overrides
+.env
+*.local.xcconfig

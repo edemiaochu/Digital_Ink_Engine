@@ -1,0 +1,102 @@
+name: DigitalInkEngine
+
+options:
+  bundleIdPrefix: com.luokun
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  InkCore:
+    path: Packages/InkCore
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 87875G69UN
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  DigitalInkEngine:
+    type: application
+    platform: iOS
+    sources:
+      - path: DigitalInkEngine
+    dependencies:
+      - package: InkCore
+      - sdk: MetalKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.luokun.DigitalInkEngine
+        TARGETED_DEVICE_FAMILY: "2"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: DigitalInkEngine/Info.plist
+      properties:
+        CFBundleDisplayName: Digital Ink
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+
+  InkCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Packages/InkCore/Tests/InkCoreTests
+    dependencies:
+      - package: InkCore
+      - target: DigitalInkEngine
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+  DigitalInkRendererTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DigitalInkRendererTests
+    dependencies:
+      - target: DigitalInkEngine
+      - package: InkCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+  DigitalInkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: DigitalInkUITests
+    dependencies:
+      - target: DigitalInkEngine
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: DigitalInkEngine
+
+schemes:
+  DigitalInkEngine:
+    build:
+      targets:
+        DigitalInkEngine: all
+        InkCoreTests: [test]
+        DigitalInkRendererTests: [test]
+        DigitalInkUITests: [test]
+    test:
+      targets:
+        - InkCoreTests
+        - DigitalInkRendererTests
+        - DigitalInkUITests
