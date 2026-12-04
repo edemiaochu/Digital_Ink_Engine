@@ -23,7 +23,7 @@ delivery: push-merge
 
 | # | 阶段 | 状态 | 提交 | 验收证据 |
 |---|---|---|---|---|
-| 0 | 工程脚手架与验收基线 | done | 8a677f9 | `./Scripts/check.sh` 通过；3 tests 0 failures；`run-device.sh` 安装启动成功；截图 `artifacts/screenshots/stage0-launch.png`；模拟器/真机导出 smoke 通过 |
+| 0 | 工程脚手架与验收基线 | done | 1b26403 | `./Scripts/check.sh` 通过；3 tests 0 failures；`run-device.sh` 安装启动成功；截图 `artifacts/screenshots/stage0-launch.png`；模拟器/真机导出 smoke 通过 |
 | 1A | P0 输入与绘制基线 | pending | — | — |
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | pending | — | — |
 | 2A | P1 滤波与曲线拟合 | pending | — | — |
