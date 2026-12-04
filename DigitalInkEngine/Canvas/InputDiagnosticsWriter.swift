@@ -1,0 +1,74 @@
+import Foundation
+import InkCore
+
+struct InputDiagnosticsSnapshot: Codable {
+    var updatedAt: String
+    var totalSamples: Int
+    var acceptedSamples: Int
+    var duplicateSamples: Int
+    var outOfOrderSamples: Int
+    var predictedSamples: Int
+    var coalescedBatches: Int
+    var maxBatchSize: Int
+    var sampleGapCount: Int
+    var maxSampleGap: Double
+    var lastTimestamp: Double
+    var completedStrokes: Int
+    var activePoints: Int
+    var lastStrokePoints: Int
+    var lastStrokeForceMin: Float?
+    var lastStrokeForceMax: Float?
+    var lastStrokeAltitudeMin: Float?
+    var lastStrokeAltitudeMax: Float?
+    var lastStrokeAzimuthMin: Float?
+    var lastStrokeAzimuthMax: Float?
+}
+
+enum InputDiagnosticsWriter {
+    static func write(
+        pipeline: InkInputPipeline,
+        completedStrokes: [InkStroke],
+        activeStroke: InkStroke?
+    ) {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return
+        }
+
+        let diagnostics = pipeline.diagnostics
+        let lastStroke = completedStrokes.last
+        let pressures = lastStroke?.points.map(\.pressure) ?? []
+        let altitudes = lastStroke?.points.map(\.altitude) ?? []
+        let azimuths = lastStroke?.points.map(\.azimuth) ?? []
+
+        let snapshot = InputDiagnosticsSnapshot(
+            updatedAt: ISO8601DateFormatter().string(from: Date()),
+            totalSamples: diagnostics.totalSamples,
+            acceptedSamples: diagnostics.acceptedSamples,
+            duplicateSamples: diagnostics.duplicateSamples,
+            outOfOrderSamples: diagnostics.outOfOrderSamples,
+            predictedSamples: diagnostics.predictedSamples,
+            coalescedBatches: diagnostics.coalescedBatches,
+            maxBatchSize: diagnostics.maxBatchSize,
+            sampleGapCount: diagnostics.sampleGapCount,
+            maxSampleGap: diagnostics.maxSampleGap,
+            lastTimestamp: diagnostics.lastTimestamp,
+            completedStrokes: completedStrokes.count,
+            activePoints: activeStroke?.points.count ?? 0,
+            lastStrokePoints: lastStroke?.points.count ?? 0,
+            lastStrokeForceMin: pressures.min(),
+            lastStrokeForceMax: pressures.max(),
+            lastStrokeAltitudeMin: altitudes.min(),
+            lastStrokeAltitudeMax: altitudes.max(),
+            lastStrokeAzimuthMin: azimuths.min(),
+            lastStrokeAzimuthMax: azimuths.max()
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(snapshot) else { return }
+        try? data.write(
+            to: documents.appendingPathComponent("input-diagnostics.json"),
+            options: .atomic
+        )
+    }
+}
