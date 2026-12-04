@@ -22,13 +22,17 @@ struct InputDiagnosticsSnapshot: Codable {
     var lastStrokeAltitudeMax: Float?
     var lastStrokeAzimuthMin: Float?
     var lastStrokeAzimuthMax: Float?
+    var frameSamples: Int
+    var frameIntervalP95: Double?
+    var frameIntervalMax: Double?
 }
 
 enum InputDiagnosticsWriter {
     static func write(
         pipeline: InkInputPipeline,
         completedStrokes: [InkStroke],
-        activeStroke: InkStroke?
+        activeStroke: InkStroke?,
+        frameIntervals: [Double]
     ) {
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             return
@@ -39,6 +43,8 @@ enum InputDiagnosticsWriter {
         let pressures = lastStroke?.points.map(\.pressure) ?? []
         let altitudes = lastStroke?.points.map(\.altitude) ?? []
         let azimuths = lastStroke?.points.map(\.azimuth) ?? []
+        let sortedFrames = frameIntervals.sorted()
+        let p95Index = sortedFrames.isEmpty ? 0 : Int(Double(sortedFrames.count - 1) * 0.95)
 
         let snapshot = InputDiagnosticsSnapshot(
             updatedAt: ISO8601DateFormatter().string(from: Date()),
@@ -60,7 +66,10 @@ enum InputDiagnosticsWriter {
             lastStrokeAltitudeMin: altitudes.min(),
             lastStrokeAltitudeMax: altitudes.max(),
             lastStrokeAzimuthMin: azimuths.min(),
-            lastStrokeAzimuthMax: azimuths.max()
+            lastStrokeAzimuthMax: azimuths.max(),
+            frameSamples: frameIntervals.count,
+            frameIntervalP95: sortedFrames.isEmpty ? nil : sortedFrames[p95Index],
+            frameIntervalMax: sortedFrames.last
         )
 
         let encoder = JSONEncoder()

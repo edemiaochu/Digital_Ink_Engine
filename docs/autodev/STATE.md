@@ -24,7 +24,7 @@ delivery: push-merge
 | # | 阶段 | 状态 | 提交 | 验收证据 |
 |---|---|---|---|---|
 | 0 | 工程脚手架与验收基线 | done | 1b26403 | `./Scripts/check.sh` 通过；3 tests 0 failures；`run-device.sh` 安装启动成功；截图 `artifacts/screenshots/stage0-launch.png`；模拟器/真机导出 smoke 通过 |
-| 1A | P0 输入与绘制基线 | in_progress | — | 12 个 InkCore 测试通过；模拟器 UI 冒烟通过；真机 build/install/launch 成功；等待用户 Pencil 书写验收 |
+| 1A | P0 输入与绘制基线 | in_progress | — | 12 个 InkCore 测试通过；模拟器 UI 冒烟通过；真机 build/install/launch 成功；用户反馈卡顿，已做静态缓存与诊断节流，等待复测 |
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | pending | — | — |
 | 2A | P1 滤波与曲线拟合 | pending | — | — |
 | 2B | P1 预测、回归与调参 | pending | — | — |
@@ -63,9 +63,9 @@ delivery: push-merge
 ## 阻塞
 
 - 阶段：1A
-- 现象 / 命令 / 错误：AI 无法操作 Apple Pencil；需要用户在 iPad 上连续书写 10 分钟（含快速笔画），旋转后再写几笔，并确认无崩溃/断笔。
-- 已尝试：模拟器 12 个单元测试、Renderer 冒烟、UI 冒烟全部通过；真机 build/install/launch 成功。
-- 需要用户决定或提供：用 Pencil 完成书写后回复“完成”；随后运行 `INK_DEVICE_ID=00008027-000C106C3A3A402E ./Scripts/export-metrics.sh --device` 检查 `input-diagnostics.json` 的 coalesced/gap/force/altitude/azimuth 字段。
+- 现象 / 命令 / 错误：用户反馈书写“有点卡顿”。已改为网格/完成笔迹静态缓存、只重绘活动笔迹、移除触摸路径上的诊断写盘，并加入帧间隔采样；等待复测。
+- 已尝试：12 个单元测试、Renderer 冒烟、UI 冒烟通过；真机 build/install/launch 成功；重新安装修复版本。
+- 需要用户决定或提供：在 iPad 上书写 1–2 分钟复测卡顿是否缓解；若缓解，继续完成 10 分钟书写验收。随后运行 `INK_DEVICE_ID=00008027-000C106C3A3A402E ./Scripts/export-metrics.sh --device` 检查 `input-diagnostics.json`。
 
 ## Follow-ups
 

@@ -8,9 +8,22 @@ final class CanvasView: UIView {
     private var completedStrokes: [InkStroke] = []
     private var activeStroke: InkStroke?
 
+    // Static layers: completed strokes and the grid are rasterized once and
+    // only the active stroke is redrawn per frame.
+    private var completedImage: UIImage?
+    private var gridImage: UIImage?
+    private var cachedSize: CGSize = .zero
+
+    // Lightweight frame pacing diagnostics used before the stage-1B HUD exists.
+    private var displayLink: CADisplayLink?
+    private var lastFrameTimestamp: CFTimeInterval = 0
+    private var frameIntervals: [Double] = []
+    private var lastDiagnosticsWrite: TimeInterval = 0
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .white
+        isOpaque = true
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityIdentifier = "canvasView"
@@ -19,7 +32,7 @@ final class CanvasView: UIView {
 
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(writeDiagnostics),
+            selector: #selector(handleEnterBackground),
             name: UIApplication.didEnterBackgroundNotification,
             object: nil
         )
@@ -32,15 +45,43 @@ final class CanvasView: UIView {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        displayLink?.invalidate()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            startDisplayLink()
+        } else {
+            stopDisplayLink()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != cachedSize {
+            cachedSize = bounds.size
+            gridImage = nil
+            completedImage = nil
+            setNeedsDisplay()
+        }
     }
 
     override func draw(_ rect: CGRect) {
-        super.draw(rect)
         guard let context = UIGraphicsGetCurrentContext() else { return }
 
-        drawGrid(in: context)
+        if gridImage == nil {
+            gridImage = makeGridImage()
+        }
+        gridImage?.draw(at: bounds.origin)
+
+        if completedImage == nil {
+            completedImage = makeCompletedImage(adding: nil)
+        }
+        completedImage?.draw(at: bounds.origin)
+
         InkCGRenderer.draw(
-            strokes: completedStrokes,
+            strokes: [],
             activeStroke: activeStroke,
             in: context,
             transform: pageTransform
@@ -48,8 +89,8 @@ final class CanvasView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first(where: { $0.type == .pencil }) else { return }
-        let points = consume(touch: touch, event: event, isPredicted: false)
+        guard let touch = inkTouch(from: touches) else { return }
+        let points = consume(touch: touch, event: event)
         guard let first = points.first else { return }
 
         var stroke = InkStroke()
@@ -59,12 +100,11 @@ final class CanvasView: UIView {
         }
         activeStroke = stroke
         setNeedsDisplay()
-        writeDiagnostics()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first(where: { $0.type == .pencil }) else { return }
-        let points = consume(touch: touch, event: event, isPredicted: false)
+        guard let touch = inkTouch(from: touches) else { return }
+        let points = consume(touch: touch, event: event)
         guard !points.isEmpty else { return }
 
         if activeStroke == nil {
@@ -77,8 +117,8 @@ final class CanvasView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first(where: { $0.type == .pencil }) else { return }
-        let points = consume(touch: touch, event: event, isPredicted: false)
+        guard let touch = inkTouch(from: touches) else { return }
+        let points = consume(touch: touch, event: event)
         for point in points {
             activeStroke?.append(makeInkPoint(from: point))
         }
@@ -86,43 +126,49 @@ final class CanvasView: UIView {
         if var stroke = activeStroke, !stroke.points.isEmpty {
             stroke.finalize()
             completedStrokes.append(stroke)
+            appendToCompletedImage(stroke)
         }
         activeStroke = nil
         setNeedsDisplay()
-        writeDiagnostics()
+        writeDiagnostics(force: true)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         activeStroke = nil
         setNeedsDisplay()
-        writeDiagnostics()
+        writeDiagnostics(force: true)
     }
 
     override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {
+        var completedStrokeChanged = false
         for touch in touches {
             guard let index = touch.estimationUpdateIndex?.intValue else { continue }
             let replacement = makeInkPoint(touch: touch)
-            updatePoint(withEstimationIndex: index, to: replacement)
+            if updatePoint(withEstimationIndex: index, to: replacement) {
+                completedStrokeChanged = true
+            }
+        }
+        if completedStrokeChanged {
+            invalidateCompletedImage()
         }
         setNeedsDisplay()
-        writeDiagnostics()
     }
 
-    @objc private func writeDiagnostics() {
-        InputDiagnosticsWriter.write(
-            pipeline: pipeline,
-            completedStrokes: completedStrokes,
-            activeStroke: activeStroke
-        )
+    @objc private func handleEnterBackground() {
+        writeDiagnostics(force: true)
     }
 
-    private func consume(touch: UITouch, event: UIEvent?, isPredicted: Bool) -> [InkInputPoint] {
+    private func inkTouch(from touches: Set<UITouch>) -> UITouch? {
+        touches.first(where: { $0.type == .pencil })
+    }
+
+    private func consume(touch: UITouch, event: UIEvent?) -> [InkInputPoint] {
         let coalesced = event?.coalescedTouches(for: touch) ?? [touch]
         let events = coalesced.enumerated().map { index, sample in
             RawSampleEvent(
                 point: makeInkPoint(touch: sample),
                 isCoalesced: coalesced.count > 1 && index > 0,
-                isPredicted: isPredicted
+                isPredicted: false
             )
         }
         return pipeline.append(events)
@@ -156,7 +202,8 @@ final class CanvasView: UIView {
         )
     }
 
-    private func updatePoint(withEstimationIndex index: Int, to replacement: InkInputPoint) {
+    @discardableResult
+    private func updatePoint(withEstimationIndex index: Int, to replacement: InkInputPoint) -> Bool {
         let updated = InkPoint(
             x: replacement.position.x,
             y: replacement.position.y,
@@ -170,38 +217,122 @@ final class CanvasView: UIView {
         if let active = activeStroke,
            let pointIndex = active.points.firstIndex(where: { $0.estimationUpdateIndex == index }) {
             activeStroke?.points[pointIndex] = updated
-            return
+            return false
         }
 
         for strokeIndex in completedStrokes.indices {
             if let pointIndex = completedStrokes[strokeIndex].points.firstIndex(where: { $0.estimationUpdateIndex == index }) {
                 completedStrokes[strokeIndex].points[pointIndex] = updated
-                return
+                return true
             }
+        }
+        return false
+    }
+
+    private func appendToCompletedImage(_ stroke: InkStroke) {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+
+        completedImage = renderer.image { context in
+            completedImage?.draw(at: bounds.origin)
+            InkCGRenderer.draw(
+                strokes: [stroke],
+                activeStroke: nil,
+                in: context.cgContext,
+                transform: pageTransform
+            )
         }
     }
 
-    private func drawGrid(in context: CGContext) {
-        let spacing: CGFloat = 32
-        context.saveGState()
-        context.setStrokeColor(UIColor.systemGray5.cgColor)
-        context.setLineWidth(0.5 / (window?.screen.scale ?? 2))
+    private func makeCompletedImage(adding stroke: InkStroke?) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
 
-        var x: CGFloat = 0
-        while x <= bounds.width {
-            context.move(to: CGPoint(x: x, y: 0))
-            context.addLine(to: CGPoint(x: x, y: bounds.height))
-            x += spacing
+        return renderer.image { context in
+            InkCGRenderer.draw(
+                strokes: completedStrokes,
+                activeStroke: stroke,
+                in: context.cgContext,
+                transform: pageTransform
+            )
         }
+    }
 
-        var y: CGFloat = 0
-        while y <= bounds.height {
-            context.move(to: CGPoint(x: 0, y: y))
-            context.addLine(to: CGPoint(x: bounds.width, y: y))
-            y += spacing
+    private func invalidateCompletedImage() {
+        completedImage = makeCompletedImage(adding: nil)
+    }
+
+    private func makeGridImage() -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+
+        return renderer.image { context in
+            UIColor.white.setFill()
+            context.fill(bounds)
+
+            let cgContext = context.cgContext
+            cgContext.setStrokeColor(UIColor.systemGray5.cgColor)
+            cgContext.setLineWidth(0.5 / (window?.screen.scale ?? 2))
+
+            let spacing: CGFloat = 32
+            var x: CGFloat = 0
+            while x <= bounds.width {
+                cgContext.move(to: CGPoint(x: x, y: 0))
+                cgContext.addLine(to: CGPoint(x: x, y: bounds.height))
+                x += spacing
+            }
+
+            var y: CGFloat = 0
+            while y <= bounds.height {
+                cgContext.move(to: CGPoint(x: 0, y: y))
+                cgContext.addLine(to: CGPoint(x: bounds.width, y: y))
+                y += spacing
+            }
+
+            cgContext.strokePath()
         }
+    }
 
-        context.strokePath()
-        context.restoreGState()
+    private func startDisplayLink() {
+        stopDisplayLink()
+        let link = CADisplayLink(target: self, selector: #selector(frameTick(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+        lastFrameTimestamp = 0
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastFrameTimestamp = 0
+    }
+
+    @objc private func frameTick(_ link: CADisplayLink) {
+        defer { lastFrameTimestamp = link.timestamp }
+        guard lastFrameTimestamp > 0 else { return }
+        let interval = link.timestamp - lastFrameTimestamp
+        guard interval > 0, interval < 1 else { return }
+        frameIntervals.append(interval)
+        if frameIntervals.count > 180 {
+            frameIntervals.removeFirst(frameIntervals.count - 180)
+        }
+    }
+
+    private func writeDiagnostics(force: Bool) {
+        let now = CACurrentMediaTime()
+        guard force || now - lastDiagnosticsWrite > 1.0 else { return }
+        lastDiagnosticsWrite = now
+        InputDiagnosticsWriter.write(
+            pipeline: pipeline,
+            completedStrokes: completedStrokes,
+            activeStroke: activeStroke,
+            frameIntervals: frameIntervals
+        )
     }
 }
