@@ -7,6 +7,7 @@ final class CanvasView: UIView {
 
     private var completedStrokes: [InkStroke] = []
     private var activeStroke: InkStroke?
+    private let activeLayer = CAShapeLayer()
 
     // Static layers: completed strokes and the grid are rasterized once and
     // only the active stroke is redrawn per frame.
@@ -29,6 +30,14 @@ final class CanvasView: UIView {
         accessibilityIdentifier = "canvasView"
         accessibilityLabel = "Canvas"
         accessibilityTraits = .allowsDirectInteraction
+
+        activeLayer.fillColor = nil
+        activeLayer.strokeColor = UIColor.black.cgColor
+        activeLayer.lineWidth = 3
+        activeLayer.lineCap = .round
+        activeLayer.lineJoin = .round
+        activeLayer.contentsScale = UIScreen.main.scale
+        layer.addSublayer(activeLayer)
 
         NotificationCenter.default.addObserver(
             self,
@@ -59,17 +68,17 @@ final class CanvasView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        activeLayer.frame = bounds
         if bounds.size != cachedSize {
             cachedSize = bounds.size
             gridImage = nil
             completedImage = nil
             setNeedsDisplay()
         }
+        updateActiveLayer()
     }
 
     override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-
         if gridImage == nil {
             gridImage = makeGridImage()
         }
@@ -79,13 +88,6 @@ final class CanvasView: UIView {
             completedImage = makeCompletedImage(adding: nil)
         }
         completedImage?.draw(at: bounds.origin)
-
-        InkCGRenderer.draw(
-            strokes: [],
-            activeStroke: activeStroke,
-            in: context,
-            transform: pageTransform
-        )
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -99,7 +101,7 @@ final class CanvasView: UIView {
             stroke.append(makeInkPoint(from: point))
         }
         activeStroke = stroke
-        setNeedsDisplay()
+        updateActiveLayer()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -113,7 +115,7 @@ final class CanvasView: UIView {
         for point in points {
             activeStroke?.append(makeInkPoint(from: point))
         }
-        setNeedsDisplay()
+        updateActiveLayer()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -129,29 +131,24 @@ final class CanvasView: UIView {
             appendToCompletedImage(stroke)
         }
         activeStroke = nil
+        updateActiveLayer()
         setNeedsDisplay()
         writeDiagnostics(force: true)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         activeStroke = nil
-        setNeedsDisplay()
+        updateActiveLayer()
         writeDiagnostics(force: true)
     }
 
     override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {
-        var completedStrokeChanged = false
         for touch in touches {
             guard let index = touch.estimationUpdateIndex?.intValue else { continue }
             let replacement = makeInkPoint(touch: touch)
-            if updatePoint(withEstimationIndex: index, to: replacement) {
-                completedStrokeChanged = true
-            }
+            updatePoint(withEstimationIndex: index, to: replacement)
         }
-        if completedStrokeChanged {
-            invalidateCompletedImage()
-        }
-        setNeedsDisplay()
+        updateActiveLayer()
     }
 
     @objc private func handleEnterBackground() {
@@ -202,31 +199,43 @@ final class CanvasView: UIView {
         )
     }
 
-    @discardableResult
-    private func updatePoint(withEstimationIndex index: Int, to replacement: InkInputPoint) -> Bool {
-        let updated = InkPoint(
-            x: replacement.position.x,
-            y: replacement.position.y,
-            timestamp: replacement.timestamp,
-            pressure: replacement.force,
-            altitude: replacement.altitudeAngle,
-            azimuth: replacement.azimuthAngle,
-            estimationUpdateIndex: index
-        )
-
+    private func updatePoint(withEstimationIndex index: Int, to replacement: InkInputPoint) {
+        // Estimated-property updates correct pressure/tilt/azimuth, not the
+        // sampled location. Preserve x/y/timestamp so the stroke does not drift.
         if let active = activeStroke,
            let pointIndex = active.points.firstIndex(where: { $0.estimationUpdateIndex == index }) {
-            activeStroke?.points[pointIndex] = updated
-            return false
+            activeStroke?.points[pointIndex].pressure = replacement.force
+            activeStroke?.points[pointIndex].altitude = replacement.altitudeAngle
+            activeStroke?.points[pointIndex].azimuth = replacement.azimuthAngle
+            return
         }
 
         for strokeIndex in completedStrokes.indices {
             if let pointIndex = completedStrokes[strokeIndex].points.firstIndex(where: { $0.estimationUpdateIndex == index }) {
-                completedStrokes[strokeIndex].points[pointIndex] = updated
-                return true
+                completedStrokes[strokeIndex].points[pointIndex].pressure = replacement.force
+                completedStrokes[strokeIndex].points[pointIndex].altitude = replacement.altitudeAngle
+                completedStrokes[strokeIndex].points[pointIndex].azimuth = replacement.azimuthAngle
+                return
             }
         }
-        return false
+    }
+
+    private func updateActiveLayer() {
+        guard let stroke = activeStroke, !stroke.points.isEmpty else {
+            activeLayer.path = nil
+            return
+        }
+
+        activeLayer.path = InkCGRenderer.makePath(for: stroke, transform: pageTransform)
+        activeLayer.lineWidth = CGFloat(stroke.width * pageTransform.scale)
+
+        if stroke.points.count == 1 {
+            activeLayer.fillColor = stroke.color.uiColor.cgColor
+            activeLayer.strokeColor = UIColor.clear.cgColor
+        } else {
+            activeLayer.fillColor = nil
+            activeLayer.strokeColor = stroke.color.uiColor.cgColor
+        }
     }
 
     private func appendToCompletedImage(_ stroke: InkStroke) {
@@ -260,10 +269,6 @@ final class CanvasView: UIView {
                 transform: pageTransform
             )
         }
-    }
-
-    private func invalidateCompletedImage() {
-        completedImage = makeCompletedImage(adding: nil)
     }
 
     private func makeGridImage() -> UIImage {
