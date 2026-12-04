@@ -1,34 +1,77 @@
 import CoreGraphics
 import UIKit
 
+public struct RenderedStrokePath {
+    public let path: CGPath
+    public let isDot: Bool
+
+    public init(path: CGPath, isDot: Bool) {
+        self.path = path
+        self.isDot = isDot
+    }
+}
+
 /// Minimal Core Graphics renderer used by the P0 prototype. It draws a
 /// constant-width centerline with round caps and joins. Pressure-driven width
 /// and the Metal path arrive in later stages.
 public enum InkCGRenderer {
-    public static func makePath(for stroke: InkStroke, transform: PageTransform) -> CGPath {
+    public static func makeStrokePath(for stroke: InkStroke, transform: PageTransform) -> RenderedStrokePath {
         let path = CGMutablePath()
         let viewPoints = stroke.points.map { point -> CGPoint in
             let view = transform.viewPoint(fromPage: SIMD2<Float>(point.x, point.y))
             return CGPoint(x: CGFloat(view.x), y: CGFloat(view.y))
         }
 
-        guard let first = viewPoints.first else { return path }
-        if viewPoints.count == 1 {
+        guard let first = viewPoints.first else {
+            return RenderedStrokePath(path: path, isDot: false)
+        }
+
+        // Slow Pencil movement can produce many sub-pixel samples. Stroking a
+        // dense polyline produces overlapping antialiased edges (visible as a
+        // ring on the inside of tight arcs), so simplify for rendering while
+        // keeping the raw samples intact.
+        var simplified: [CGPoint] = [first]
+        let minimumDistanceSquared: CGFloat = 0.75 * 0.75
+        for point in viewPoints.dropFirst() {
+            guard let last = simplified.last else { continue }
+            let dx = point.x - last.x
+            let dy = point.y - last.y
+            if dx * dx + dy * dy >= minimumDistanceSquared {
+                simplified.append(point)
+            }
+        }
+        guard let simplifiedFirst = simplified.first else {
+            return RenderedStrokePath(path: path, isDot: false)
+        }
+        if simplified.count == 1 {
             let radius = CGFloat(stroke.width * transform.scale) / 2
             path.addEllipse(in: CGRect(
-                x: first.x - radius,
-                y: first.y - radius,
+                x: simplifiedFirst.x - radius,
+                y: simplifiedFirst.y - radius,
                 width: radius * 2,
                 height: radius * 2
             ))
-            return path
+            return RenderedStrokePath(path: path, isDot: true)
         }
 
-        path.move(to: first)
-        for point in viewPoints.dropFirst() {
+        if let last = viewPoints.last, let simplifiedLast = simplified.last,
+           last.x != simplifiedLast.x || last.y != simplifiedLast.y {
+            let dx = last.x - simplifiedLast.x
+            let dy = last.y - simplifiedLast.y
+            if dx * dx + dy * dy >= 0.0001 {
+                simplified.append(last)
+            }
+        }
+
+        path.move(to: simplifiedFirst)
+        for point in simplified.dropFirst() {
             path.addLine(to: point)
         }
-        return path
+        return RenderedStrokePath(path: path, isDot: false)
+    }
+
+    public static func makePath(for stroke: InkStroke, transform: PageTransform) -> CGPath {
+        makeStrokePath(for: stroke, transform: transform).path
     }
 
     public static func draw(
@@ -54,17 +97,17 @@ public enum InkCGRenderer {
     private static func draw(stroke: InkStroke, in context: CGContext, transform: PageTransform) {
         guard !stroke.points.isEmpty else { return }
 
-        let path = makePath(for: stroke, transform: transform)
-        if stroke.points.count == 1 {
+        let rendered = makeStrokePath(for: stroke, transform: transform)
+        if rendered.isDot {
             context.setFillColor(stroke.color.uiColor.cgColor)
-            context.addPath(path)
+            context.addPath(rendered.path)
             context.fillPath()
             return
         }
 
         context.setStrokeColor(stroke.color.uiColor.cgColor)
         context.setLineWidth(CGFloat(stroke.width * transform.scale))
-        context.addPath(path)
+        context.addPath(rendered.path)
         context.strokePath()
     }
 }

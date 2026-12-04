@@ -153,6 +153,40 @@ final class CanvasView: UIView {
 
     @objc private func handleEnterBackground() {
         writeDiagnostics(force: true)
+        exportCanvasSnapshot()
+    }
+
+    private func exportCanvasSnapshot() {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return
+        }
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+
+        let image = renderer.image { context in
+            if let gridImage {
+                gridImage.draw(at: bounds.origin)
+            } else {
+                UIColor.white.setFill()
+                context.fill(bounds)
+            }
+            completedImage?.draw(at: bounds.origin)
+            InkCGRenderer.draw(
+                strokes: [],
+                activeStroke: activeStroke,
+                in: context.cgContext,
+                transform: pageTransform
+            )
+        }
+
+        guard let data = image.pngData() else { return }
+        try? data.write(
+            to: documents.appendingPathComponent("canvas-snapshot.png"),
+            options: .atomic
+        )
     }
 
     private func inkTouch(from touches: Set<UITouch>) -> UITouch? {
@@ -226,10 +260,11 @@ final class CanvasView: UIView {
             return
         }
 
-        activeLayer.path = InkCGRenderer.makePath(for: stroke, transform: pageTransform)
+        let rendered = InkCGRenderer.makeStrokePath(for: stroke, transform: pageTransform)
+        activeLayer.path = rendered.path
         activeLayer.lineWidth = CGFloat(stroke.width * pageTransform.scale)
 
-        if stroke.points.count == 1 {
+        if rendered.isDot {
             activeLayer.fillColor = stroke.color.uiColor.cgColor
             activeLayer.strokeColor = UIColor.clear.cgColor
         } else {

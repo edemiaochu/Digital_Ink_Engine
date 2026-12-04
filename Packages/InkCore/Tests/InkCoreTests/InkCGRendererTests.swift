@@ -45,6 +45,17 @@ final class InkCGRendererTests: XCTestCase {
         XCTAssertGreaterThan(darkPixels, 20, "Expected visible stroke pixels")
     }
 
+    func testClusteredPointsCollapseToDot() {
+        var stroke = InkStroke(brushID: "pen", color: .black, width: 10)
+        stroke.append(InkPoint(x: 32, y: 32, timestamp: 0, pressure: 0.5, altitude: 1, azimuth: 0))
+        stroke.append(InkPoint(x: 32.1, y: 32.1, timestamp: 0.01, pressure: 0.5, altitude: 1, azimuth: 0))
+        stroke.append(InkPoint(x: 32.2, y: 32.2, timestamp: 0.02, pressure: 0.5, altitude: 1, azimuth: 0))
+        stroke.finalize()
+
+        let rendered = InkCGRenderer.makeStrokePath(for: stroke, transform: PageTransform())
+        XCTAssertTrue(rendered.isDot, "Sub-pixel clustered points should render as a filled dot, not a stroked ring")
+    }
+
     func testSinglePointDrawsDot() throws {
         var stroke = InkStroke(brushID: "pen", color: .black, width: 10)
         stroke.append(InkPoint(x: 32, y: 32, timestamp: 0, pressure: 0.5, altitude: 1, azimuth: 0))
