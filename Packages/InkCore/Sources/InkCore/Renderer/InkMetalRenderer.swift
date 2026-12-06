@@ -180,7 +180,7 @@ public final class InkMetalRenderer {
     }
 
     public func renderTiles(
-        tiles: [(texture: MTLTexture, rect: CGRect)],
+        tiles: [(texture: MTLTexture, rect: CGRect, uvRect: CGRect)],
         pageSize: SIMD2<Float>,
         descriptor: MTLRenderPassDescriptor,
         commandBuffer: MTLCommandBuffer
@@ -207,11 +207,16 @@ public final class InkMetalRenderer {
             let y0 = 1 - Float(tile.rect.minY / CGFloat(pageSize.y)) * 2
             let y1 = 1 - Float(tile.rect.maxY / CGFloat(pageSize.y)) * 2
 
+            let u0 = Float(tile.uvRect.minX)
+            let u1 = Float(tile.uvRect.maxX)
+            let v0 = Float(tile.uvRect.minY)
+            let v1 = Float(tile.uvRect.maxY)
+
             let vertices = [
-                TileVertex(position: SIMD2<Float>(x0, y0), uv: SIMD2<Float>(0, 0)),
-                TileVertex(position: SIMD2<Float>(x1, y0), uv: SIMD2<Float>(1, 0)),
-                TileVertex(position: SIMD2<Float>(x0, y1), uv: SIMD2<Float>(0, 1)),
-                TileVertex(position: SIMD2<Float>(x1, y1), uv: SIMD2<Float>(1, 1))
+                TileVertex(position: SIMD2<Float>(x0, y0), uv: SIMD2<Float>(u0, v0)),
+                TileVertex(position: SIMD2<Float>(x1, y0), uv: SIMD2<Float>(u1, v0)),
+                TileVertex(position: SIMD2<Float>(x0, y1), uv: SIMD2<Float>(u0, v1)),
+                TileVertex(position: SIMD2<Float>(x1, y1), uv: SIMD2<Float>(u1, v1))
             ]
             vertices.withUnsafeBytes { bytes in
                 if let base = bytes.baseAddress {

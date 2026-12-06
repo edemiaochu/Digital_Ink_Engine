@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 9
+current_stage: 10
 delivery: push-merge
 ---
 
@@ -35,8 +35,8 @@ delivery: push-merge
 | 6 | P3-B2 GPU 笔刷基础 | done | 4854593 | pressure/altitude/azimuth 顶点属性；BrushEngine 参数上传；GPU 笔刷布局测试 |
 | 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | done | 4854593 | Pencil 颗粒；高亮笔 stencil 单次覆盖；GPUBrushMatrix 通过；用户确认继续 |
 | 8 | P3-B4 分块缓存基础 | done | 6fb1c68 | 256pt tile 离屏渲染 + 透明合成；TileCacheTests 通过；用户确认无缺块/接缝；整页重建留阶段 9 |
-| 9 | P3-B5 脏区失效与跨 tile 合成 | in_progress | — | — |
-| 10 | P3-B6 增量缓冲与画布视口 | pending | — | — |
+| 9 | P3-B5 脏区失效与跨 tile 合成 | done | 待填 | 包围盒脏区只重建相交 tile；1pt guard band + UV 内缩；TileCacheTests 通过；用户确认 |
+| 10 | P3-B6 增量缓冲与画布视口 | in_progress | — | — |
 | 11 | P3-B7 Tile LOD、Retina 与 120Hz | pending | — | — |
 | 12 | P3-B8 HUD、延迟与规模性能 | pending | — | — |
 | 13A | P4-A1 撤销/重做、空间索引与整笔橡皮擦 | pending | — | — |
@@ -79,6 +79,8 @@ delivery: push-merge
 | 2026-12-06 | 6 | Pencil 颗粒在 fragment 用程序化 hash | 无需纹理资源即可验证 GPU 笔刷模式；后续可换纹理图集 |
 | 2026-12-06 | 8 | Tile 256 pt，页坐标渲染，tile 纹理尺寸随边缘 tile 收缩 | 避免边缘 tile 拉伸；阶段 9 加 guard band |
 | 2026-12-06 | 8 | 阶段 8 每次完成笔迹整页重建 tile | 先保证正确性；阶段 9 改包围盒脏区 |
+| 2026-12-06 | 9 | 脏区 = 笔迹网格包围盒 +2pt 相交 tile；无固定上限 | 长笔迹跨多个 tile 时按实际覆盖数重建 |
+| 2026-12-06 | 9 | Tile 渲染外扩 1pt，合成 UV 内缩 | 减少 tile 边界 AA 接缝和半透明重复混合 |
 
 ## 阻塞
 

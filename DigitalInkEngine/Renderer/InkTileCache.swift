@@ -11,21 +11,28 @@ final class InkTileCache {
     private struct Tile {
         var texture: MTLTexture
         var stencil: MTLTexture
-        var rect: CGRect
+        var displayRect: CGRect
+        var renderRect: CGRect
+        var uvRect: CGRect
     }
 
     private let device: MTLDevice
     private let renderer: InkMetalRenderer
     private let brushLibrary: BrushLibrary
     private let tileSize: CGFloat = 256
+    private let guardInset: CGFloat = 1
     private let scale: CGFloat
 
     private var tiles: [TileKey: Tile] = [:]
     private var strokes: [InkStroke] = []
+    private var strokeBounds: [UUID: CGRect] = [:]
     private var meshes: [UUID: StrokeMesh] = [:]
     private var pageSize: CGSize = .zero
     private var signature = ""
-    private var needsRebuild = true
+    private var dirtyTiles: Set<TileKey> = []
+    private var needsFullRebuild = true
+    private var lastRebuiltTileKeys: Set<TileKey> = []
+    private(set) var lastRebuildMilliseconds: Double = 0
 
     init(
         device: MTLDevice,
@@ -49,30 +56,55 @@ final class InkTileCache {
             return
         }
 
+        let oldStrokes = Dictionary(uniqueKeysWithValues: self.strokes.map { ($0.id, $0) })
+        let oldBounds = strokeBounds
         self.strokes = strokes
         self.pageSize = pageSize
         signature = newSignature
-        needsRebuild = true
 
-        let ids = Set(strokes.map(\.id))
-        meshes = meshes.filter { ids.contains($0.key) }
+        if pageChanged {
+            tiles.removeAll()
+            strokeBounds.removeAll()
+            meshes.removeAll()
+            dirtyTiles.removeAll()
+            needsFullRebuild = true
+            return
+        }
+
+        let newIDs = Set(strokes.map(\.id))
+        for (id, bounds) in oldBounds where !newIDs.contains(id) {
+            invalidate(bounds)
+            strokeBounds[id] = nil
+            meshes[id] = nil
+        }
+
+        for stroke in strokes {
+            let previous = oldStrokes[stroke.id]
+            let changed = previous == nil || previous?.points.count != stroke.points.count
+            guard changed, let mesh = mesh(for: stroke) else { continue }
+            let bounds = meshBounds(mesh)
+            strokeBounds[stroke.id] = bounds
+            invalidate(bounds)
+        }
     }
 
     func invalidate() {
-        needsRebuild = true
+        needsFullRebuild = true
+        dirtyTiles.removeAll()
     }
 
     var tileCount: Int { tiles.count }
-    var tileRects: [CGRect] { tiles.values.map(\.rect) }
+    var tileRects: [CGRect] { tiles.values.map(\.displayRect) }
+    var lastRebuiltTileCount: Int { lastRebuiltTileKeys.count }
 
     func render(commandBuffer: MTLCommandBuffer, descriptor: MTLRenderPassDescriptor) {
         guard pageSize.width > 0, pageSize.height > 0 else { return }
-        if needsRebuild {
+        if needsFullRebuild || !dirtyTiles.isEmpty {
             rebuild(commandBuffer: commandBuffer)
         }
 
         let tileDraws = tiles.values.map { tile in
-            (texture: tile.texture, rect: tile.rect)
+            (texture: tile.texture, rect: tile.displayRect, uvRect: tile.uvRect)
         }
         renderer.renderTiles(
             tiles: tileDraws,
@@ -83,9 +115,80 @@ final class InkTileCache {
     }
 
     private func rebuild(commandBuffer: MTLCommandBuffer) {
+        let start = CFAbsoluteTimeGetCurrent()
+        let grid = makeGrid()
+        var rebuilt: Set<TileKey> = []
+
+        if needsFullRebuild {
+            dirtyTiles = Set(grid.keys)
+            needsFullRebuild = false
+        }
+
+        for key in dirtyTiles {
+            guard let displayRect = grid[key] else { continue }
+            let tile: Tile
+            if let existing = tiles[key] {
+                tile = existing
+            } else if let created = makeTile(displayRect: displayRect, key: key) {
+                tile = created
+                tiles[key] = created
+            } else {
+                continue
+            }
+
+            renderTile(tile, commandBuffer: commandBuffer)
+            rebuilt.insert(key)
+        }
+
+        lastRebuiltTileKeys = rebuilt
+        lastRebuildMilliseconds = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        dirtyTiles.removeAll()
+    }
+
+    private func renderTile(_ tile: Tile, commandBuffer: MTLCommandBuffer) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = tile.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.stencilAttachment.texture = tile.stencil
+        pass.stencilAttachment.loadAction = .clear
+        pass.stencilAttachment.storeAction = .dontCare
+        pass.stencilAttachment.clearStencil = 0
+
+        let expanded = tile.renderRect.insetBy(dx: -2, dy: -2)
+        let drawableStrokes = strokes.compactMap { stroke -> MetalStroke? in
+            guard let mesh = mesh(for: stroke),
+                  meshBounds(mesh).intersects(expanded) else {
+                return nil
+            }
+            let configuration = brushLibrary.configuration(for: stroke.brushID)
+            return MetalStroke(
+                mesh: mesh,
+                color: SIMD4<Float>(
+                    stroke.color.red,
+                    stroke.color.green,
+                    stroke.color.blue,
+                    configuration.opacity
+                ),
+                mode: configuration.grain > 0 ? 1 : 0,
+                grain: configuration.grain
+            )
+        }
+
+        renderer.render(
+            strokes: drawableStrokes,
+            pageSize: SIMD2<Float>(Float(tile.renderRect.width), Float(tile.renderRect.height)),
+            pageOrigin: SIMD2<Float>(Float(tile.renderRect.minX), Float(tile.renderRect.minY)),
+            descriptor: pass,
+            commandBuffer: commandBuffer
+        )
+    }
+
+    private func makeGrid() -> [TileKey: CGRect] {
         let columns = max(1, Int(ceil(pageSize.width / tileSize)))
         let rows = max(1, Int(ceil(pageSize.height / tileSize)))
-        var rebuilt: [TileKey: Tile] = [:]
+        var grid: [TileKey: CGRect] = [:]
 
         for row in 0..<rows {
             for column in 0..<columns {
@@ -96,68 +199,57 @@ final class InkTileCache {
                     height: min(tileSize, pageSize.height - CGFloat(row) * tileSize)
                 )
                 guard rect.width > 0, rect.height > 0 else { continue }
-
-                let key = TileKey(x: column, y: row)
-                let pixelWidth = max(1, Int((rect.width * scale).rounded()))
-                let pixelHeight = max(1, Int((rect.height * scale).rounded()))
-                guard let texture = makeTexture(
-                    format: .bgra8Unorm,
-                    width: pixelWidth,
-                    height: pixelHeight,
-                    usage: [.renderTarget, .shaderRead]
-                ), let stencil = makeTexture(
-                    format: .stencil8,
-                    width: pixelWidth,
-                    height: pixelHeight,
-                    usage: [.renderTarget]
-                ) else {
-                    continue
-                }
-
-                let pass = MTLRenderPassDescriptor()
-                pass.colorAttachments[0].texture = texture
-                pass.colorAttachments[0].loadAction = .clear
-                pass.colorAttachments[0].storeAction = .store
-                pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-                pass.stencilAttachment.texture = stencil
-                pass.stencilAttachment.loadAction = .clear
-                pass.stencilAttachment.storeAction = .dontCare
-                pass.stencilAttachment.clearStencil = 0
-
-                let expanded = rect.insetBy(dx: -2, dy: -2)
-                let drawableStrokes = strokes.compactMap { stroke -> MetalStroke? in
-                    guard let mesh = mesh(for: stroke),
-                          meshBounds(mesh).intersects(expanded) else {
-                        return nil
-                    }
-                    let configuration = brushLibrary.configuration(for: stroke.brushID)
-                    return MetalStroke(
-                        mesh: mesh,
-                        color: SIMD4<Float>(
-                            stroke.color.red,
-                            stroke.color.green,
-                            stroke.color.blue,
-                            configuration.opacity
-                        ),
-                        mode: configuration.grain > 0 ? 1 : 0,
-                        grain: configuration.grain
-                    )
-                }
-
-                renderer.render(
-                    strokes: drawableStrokes,
-                    pageSize: SIMD2<Float>(Float(rect.width), Float(rect.height)),
-                    pageOrigin: SIMD2<Float>(Float(rect.minX), Float(rect.minY)),
-                    descriptor: pass,
-                    commandBuffer: commandBuffer
-                )
-
-                rebuilt[key] = Tile(texture: texture, stencil: stencil, rect: rect)
+                grid[TileKey(x: column, y: row)] = rect
             }
         }
+        return grid
+    }
 
-        tiles = rebuilt
-        needsRebuild = false
+    private func makeTile(displayRect: CGRect, key: TileKey) -> Tile? {
+        let pageRect = CGRect(origin: .zero, size: pageSize)
+        let renderRect = displayRect
+            .insetBy(dx: -guardInset, dy: -guardInset)
+            .intersection(pageRect)
+        guard renderRect.width > 0, renderRect.height > 0 else { return nil }
+
+        let pixelWidth = max(1, Int((renderRect.width * scale).rounded()))
+        let pixelHeight = max(1, Int((renderRect.height * scale).rounded()))
+        guard let texture = makeTexture(
+            format: .bgra8Unorm,
+            width: pixelWidth,
+            height: pixelHeight,
+            usage: [.renderTarget, .shaderRead]
+        ), let stencil = makeTexture(
+            format: .stencil8,
+            width: pixelWidth,
+            height: pixelHeight,
+            usage: [.renderTarget]
+        ) else {
+            return nil
+        }
+
+        let uvRect = CGRect(
+            x: (displayRect.minX - renderRect.minX) / renderRect.width,
+            y: (displayRect.minY - renderRect.minY) / renderRect.height,
+            width: displayRect.width / renderRect.width,
+            height: displayRect.height / renderRect.height
+        )
+
+        return Tile(
+            texture: texture,
+            stencil: stencil,
+            displayRect: displayRect,
+            renderRect: renderRect,
+            uvRect: uvRect
+        )
+    }
+
+    private func invalidate(_ bounds: CGRect) {
+        let grid = makeGrid()
+        let expanded = bounds.insetBy(dx: -2, dy: -2)
+        for (key, rect) in grid where rect.intersects(expanded) {
+            dirtyTiles.insert(key)
+        }
     }
 
     private func mesh(for stroke: InkStroke) -> StrokeMesh? {

@@ -28,6 +28,7 @@ final class TileCacheTests: XCTestCase {
 
         let firstPixels = try render(cache: cache, device: device, size: pageSize)
         XCTAssertEqual(cache.tileCount, 9)
+        XCTAssertEqual(cache.lastRebuiltTileCount, 9)
         let firstInk = inkPixelCount(firstPixels)
         XCTAssertGreaterThan(firstInk, 0, "Composite should contain ink")
 
@@ -35,6 +36,14 @@ final class TileCacheTests: XCTestCase {
         let secondPixels = try render(cache: cache, device: device, size: pageSize)
         XCTAssertEqual(cache.tileCount, 9)
         XCTAssertGreaterThan(inkPixelCount(secondPixels), firstInk)
+        XCTAssertGreaterThan(cache.lastRebuiltTileCount, 0)
+        XCTAssertLessThan(cache.lastRebuiltTileCount, 9, "Only tiles intersecting the new stroke should rebuild")
+        XCTAssertLessThan(cache.lastRebuildMilliseconds, 200)
+
+        cache.update(strokes: [first], pageSize: pageSize)
+        _ = try render(cache: cache, device: device, size: pageSize)
+        XCTAssertGreaterThan(cache.lastRebuiltTileCount, 0)
+        XCTAssertLessThan(cache.lastRebuiltTileCount, 9, "Removing a stroke should only rebuild its tiles")
 
         for rect in cache.tileRects {
             XCTAssertTrue(rect.intersects(CGRect(origin: .zero, size: pageSize)))

@@ -146,3 +146,10 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 页 600×600（测试）生成 3×3 tile；`TileCacheTests` 断言 tile 数、合成后存在墨迹、追加第二笔后墨迹面积增加。
 - 用户真机确认可继续（未报告缺块/接缝/卡顿）。
 - 已知限制：阶段 8 每次完成笔迹都整页重建 tile；tile 之间无 guard band。阶段 9 改脏区 + 1 pt guard band + UV 内缩合成。
+
+## 阶段 9 脏区与跨 tile 合成（2026-12-06）
+
+- 脏区：新笔/删除笔只重建“网格包围盒（含 2 pt 边距）相交的 tile”；测试中 3×3 页新增一笔只重建 <9 个 tile，删除后同样只重建其 tile。
+- Guard band：tile 渲染区域外扩 1 pt，合成时按 UV 内缩到显示区域，减少边界 AA 接缝。
+- `TileCacheTests` 追加笔迹后墨迹面积增加、重建 tile 数 <9、删除后只重建对应 tile、重建耗时 <200 ms（模拟器阈值）。
+- 用户真机确认可继续（未报告接缝/荧光笔重复混合/追加卡顿）。
