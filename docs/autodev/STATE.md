@@ -26,7 +26,7 @@ delivery: push-merge
 | 0 | 工程脚手架与验收基线 | done | 1b26403 | `./Scripts/check.sh` 通过；3 tests 0 failures；`run-device.sh` 安装启动成功；截图 `artifacts/screenshots/stage0-launch.png`；模拟器/真机导出 smoke 通过 |
 | 1A | P0 输入与绘制基线 | done | 7cb7055 | 真机约 10 分钟 / 25 笔 / 21,840 采样；coalesced 10,474（最大 16）；同笔画 50ms 缺口 0；压力/方位角变化可见；无崩溃；环影/尾笔问题已记录 |
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | done | 6b3b981 | HUD 120Hz（p95 8.34ms）；录制 17 笔/1,208 点/7.44s，回放使用原始点（偏差 0）；PencilKit 页可书写；用户确认完成 |
-| 2A | P1 滤波与曲线拟合 | done | 待填 | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
+| 2A | P1 滤波与曲线拟合 | done | 5dcb99d | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
 | 2B | P1 预测、回归与调参 | pending | — | — |
 | 3 | P2 笔刷引擎 | pending | — | — |
 | 4A | P3-A1 几何核心 | pending | — | — |
