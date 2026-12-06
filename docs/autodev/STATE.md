@@ -34,7 +34,7 @@ delivery: push-merge
 | 5 | P3-B1 Metal 基础管线 | done | db03da4 | Metal 默认开启；用户确认正常；Metal/CG 包围盒误差 ≤2px；FPS 118.6、p95 8.34ms；高亮笔重叠条纹留阶段 6 |
 | 6 | P3-B2 GPU 笔刷基础 | done | 4854593 | pressure/altitude/azimuth 顶点属性；BrushEngine 参数上传；GPU 笔刷布局测试 |
 | 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | done | 4854593 | Pencil 颗粒；高亮笔 stencil 单次覆盖；GPUBrushMatrix 通过；用户确认继续 |
-| 8 | P3-B4 分块缓存基础 | done | 待填 | 256pt tile 离屏渲染 + 透明合成；TileCacheTests 通过；用户确认无缺块/接缝；整页重建留阶段 9 |
+| 8 | P3-B4 分块缓存基础 | done | 6fb1c68 | 256pt tile 离屏渲染 + 透明合成；TileCacheTests 通过；用户确认无缺块/接缝；整页重建留阶段 9 |
 | 9 | P3-B5 脏区失效与跨 tile 合成 | in_progress | — | — |
 | 10 | P3-B6 增量缓冲与画布视口 | pending | — | — |
 | 11 | P3-B7 Tile LOD、Retina 与 120Hz | pending | — | — |
