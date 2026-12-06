@@ -36,7 +36,7 @@ delivery: push-merge
 | 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | done | 4854593 | Pencil 颗粒；高亮笔 stencil 单次覆盖；GPUBrushMatrix 通过；用户确认继续 |
 | 8 | P3-B4 分块缓存基础 | done | 6fb1c68 | 256pt tile 离屏渲染 + 透明合成；TileCacheTests 通过；用户确认无缺块/接缝；整页重建留阶段 9 |
 | 9 | P3-B5 脏区失效与跨 tile 合成 | done | 待填 | 包围盒脏区只重建相交 tile；1pt guard band + UV 内缩；TileCacheTests 通过；用户确认 |
-| 10 | P3-B6 增量缓冲与画布视口 | done | 待填 | ViewportTests/DynamicBufferTests 通过；视口锚点/边界/输入映射正确；活动/预测独立动态 buffer；用户确认 |
+| 10 | P3-B6 增量缓冲与画布视口 | done | 8a52654 | ViewportTests/DynamicBufferTests 通过；视口锚点/边界/输入映射正确；活动/预测独立动态 buffer；用户确认 |
 | 11 | P3-B7 Tile LOD、Retina 与 120Hz | in_progress | — | — |
 | 12 | P3-B8 HUD、延迟与规模性能 | pending | — | — |
 | 13A | P4-A1 撤销/重做、空间索引与整笔橡皮擦 | pending | — | — |
