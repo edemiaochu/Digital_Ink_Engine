@@ -6,11 +6,11 @@ final class InkMetalView: MTKView, MTKViewDelegate {
     private let brushLibrary: BrushLibrary
     private let renderer: InkMetalRenderer
     private let commandQueue: MTLCommandQueue
+    private let tileCache: InkTileCache
 
     private var completed: [InkStroke] = []
     private var active: InkStroke?
     private var predicted: InkStroke?
-    private var meshCache: [UUID: StrokeMesh] = [:]
     private var pageSize: SIMD2<Float> = .zero
 
     init?(frame: CGRect, brushLibrary: BrushLibrary) {
@@ -24,6 +24,11 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         self.brushLibrary = brushLibrary
         self.commandQueue = commandQueue
         self.renderer = renderer
+        self.tileCache = InkTileCache(
+            device: device,
+            renderer: renderer,
+            brushLibrary: brushLibrary
+        )
 
         super.init(frame: frame, device: device)
 
@@ -50,19 +55,19 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         self.active = active
         self.predicted = predicted
 
-        let ids = Set(completed.map(\.id))
-        meshCache = meshCache.filter { ids.contains($0.key) }
+        tileCache.update(strokes: completed, pageSize: bounds.size)
         setNeedsDisplay()
     }
 
     func invalidateCache() {
-        meshCache.removeAll()
+        tileCache.invalidate()
         setNeedsDisplay()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         pageSize = SIMD2<Float>(Float(bounds.width), Float(bounds.height))
+        tileCache.update(strokes: completed, pageSize: bounds.size)
         setNeedsDisplay()
     }
 
@@ -78,26 +83,11 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         descriptor.stencilAttachment.storeAction = .dontCare
         descriptor.stencilAttachment.clearStencil = 0
 
-        var metalStrokes: [MetalStroke] = []
-        for stroke in completed {
-            let mesh: StrokeMesh
-            if let cached = meshCache[stroke.id] {
-                mesh = cached
-            } else {
-                guard let built = buildMesh(for: stroke) else { continue }
-                meshCache[stroke.id] = built
-                mesh = built
-            }
-            metalStrokes.append(MetalStroke(
-                mesh: mesh,
-                color: color(for: stroke),
-                mode: mode(for: stroke),
-                grain: grain(for: stroke)
-            ))
-        }
+        tileCache.render(commandBuffer: commandBuffer, descriptor: descriptor)
 
+        var directStrokes: [MetalStroke] = []
         if let active, let mesh = buildMesh(for: active) {
-            metalStrokes.append(MetalStroke(
+            directStrokes.append(MetalStroke(
                 mesh: mesh,
                 color: color(for: active),
                 mode: mode(for: active),
@@ -105,7 +95,7 @@ final class InkMetalView: MTKView, MTKViewDelegate {
             ))
         }
         if let predicted, let mesh = buildMesh(for: predicted) {
-            metalStrokes.append(MetalStroke(
+            directStrokes.append(MetalStroke(
                 mesh: mesh,
                 color: color(for: predicted),
                 mode: mode(for: predicted),
@@ -113,12 +103,19 @@ final class InkMetalView: MTKView, MTKViewDelegate {
             ))
         }
 
-        renderer.render(
-            strokes: metalStrokes,
-            pageSize: pageSize,
-            descriptor: descriptor,
-            commandBuffer: commandBuffer
-        )
+        if !directStrokes.isEmpty {
+            descriptor.colorAttachments[0].loadAction = .load
+            descriptor.stencilAttachment.loadAction = .clear
+            descriptor.stencilAttachment.storeAction = .dontCare
+            descriptor.stencilAttachment.clearStencil = 0
+            renderer.render(
+                strokes: directStrokes,
+                pageSize: pageSize,
+                descriptor: descriptor,
+                commandBuffer: commandBuffer
+            )
+        }
+
         commandBuffer.present(drawable)
         commandBuffer.commit()
     }

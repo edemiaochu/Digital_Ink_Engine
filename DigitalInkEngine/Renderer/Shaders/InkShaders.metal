@@ -28,13 +28,12 @@ static float hash21(float2 p) {
 vertex StrokeVertexOut ink_vertex(
     uint vertexID [[vertex_id]],
     device const StrokeVertexIn *vertices [[buffer(0)]],
-    constant float2 &pageSize [[buffer(1)]]
+    constant float2 &pageSize [[buffer(1)]],
+    constant float2 &pageOrigin [[buffer(2)]]
 ) {
     StrokeVertexIn v = vertices[vertexID];
-    float2 ndc = float2(
-        (v.position.x / pageSize.x) * 2.0 - 1.0,
-        1.0 - (v.position.y / pageSize.y) * 2.0
-    );
+    float2 local = (v.position - pageOrigin) / pageSize;
+    float2 ndc = float2(local.x * 2.0 - 1.0, 1.0 - local.y * 2.0);
     StrokeVertexOut result;
     result.position = float4(ndc, 0.0, 1.0);
     result.uv = v.uv;
@@ -60,4 +59,33 @@ fragment float4 ink_fragment(
         return float4(color.rgb * shade, color.a);
     }
     return color;
+}
+
+struct TileVertexIn {
+    float2 position;
+    float2 uv;
+};
+
+struct TileVertexOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex TileVertexOut tile_vertex(
+    uint vertexID [[vertex_id]],
+    device const TileVertexIn *vertices [[buffer(0)]]
+) {
+    TileVertexIn v = vertices[vertexID];
+    TileVertexOut out;
+    out.position = float4(v.position, 0.0, 1.0);
+    out.uv = v.uv;
+    return out;
+}
+
+fragment float4 tile_fragment(
+    TileVertexOut in [[stage_in]],
+    texture2d<float> tileTexture [[texture(0)]],
+    sampler tileSampler [[sampler(0)]]
+) {
+    return tileTexture.sample(tileSampler, in.uv);
 }

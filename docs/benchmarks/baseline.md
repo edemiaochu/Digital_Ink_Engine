@@ -139,3 +139,10 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 高亮笔：单次覆盖 stencil（每笔唯一 reference，`notEqual/replace`），重叠三角形不会重复 alpha 混合，条纹消失。
 - 自动化：`GPUBrushMatrixTests` 断言 5 笔刷均有墨迹、荧光笔平均暗度 < Pen 的 75%、Pencil 暗度方差 > Pen、Brush 覆盖 > Ballpoint；`MetalCGSnapshotTests` 仍通过。
 - 用户真机确认可继续（未报告高亮笔条纹/铅笔颗粒异常）。
+
+## 阶段 8 分块缓存基础（2026-12-06）
+
+- 完成笔迹按 256 pt tile 渲染到离屏 `bgra8Unorm` 纹理，逐帧用带透明混合的 tile pipeline 合成；主 drawable 先清透明，再绘制 tile，活动/预测笔迹直绘在最上层。
+- 页 600×600（测试）生成 3×3 tile；`TileCacheTests` 断言 tile 数、合成后存在墨迹、追加第二笔后墨迹面积增加。
+- 用户真机确认可继续（未报告缺块/接缝/卡顿）。
+- 已知限制：阶段 8 每次完成笔迹都整页重建 tile；tile 之间无 guard band。阶段 9 改脏区 + 1 pt guard band + UV 内缩合成。

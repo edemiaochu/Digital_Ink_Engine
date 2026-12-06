@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import CoreGraphics
 import simd
 
 public struct MetalStroke {
@@ -30,6 +31,9 @@ public final class InkMetalRenderer {
     private let device: MTLDevice
     private let pipeline: MTLRenderPipelineState
     private let stencilState: MTLDepthStencilState
+    private let tilePipeline: MTLRenderPipelineState
+    private let tileStencilState: MTLDepthStencilState
+    private let tileSampler: MTLSamplerState
 
     public init(device: MTLDevice, library: MTLLibrary) throws {
         self.device = device
@@ -70,11 +74,55 @@ public final class InkMetalRenderer {
             throw InkMetalRendererError.missingFunctions
         }
         self.stencilState = stencilState
+
+        guard let tileVertex = library.makeFunction(name: "tile_vertex"),
+              let tileFragment = library.makeFunction(name: "tile_fragment") else {
+            throw InkMetalRendererError.missingFunctions
+        }
+
+        let tileDescriptor = MTLRenderPipelineDescriptor()
+        tileDescriptor.vertexFunction = tileVertex
+        tileDescriptor.fragmentFunction = tileFragment
+        tileDescriptor.stencilAttachmentPixelFormat = .stencil8
+        let tileAttachment = tileDescriptor.colorAttachments[0]
+        tileAttachment?.pixelFormat = .bgra8Unorm
+        tileAttachment?.isBlendingEnabled = true
+        tileAttachment?.sourceRGBBlendFactor = .sourceAlpha
+        tileAttachment?.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        tileAttachment?.sourceAlphaBlendFactor = .one
+        tileAttachment?.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        do {
+            tilePipeline = try device.makeRenderPipelineState(descriptor: tileDescriptor)
+        } catch {
+            throw InkMetalRendererError.pipeline(error)
+        }
+
+        let tileStencilDescriptor = MTLDepthStencilDescriptor()
+        let tileStencil = MTLStencilDescriptor()
+        tileStencil.stencilCompareFunction = .always
+        tileStencil.writeMask = 0
+        tileStencilDescriptor.frontFaceStencil = tileStencil
+        tileStencilDescriptor.backFaceStencil = tileStencil
+        guard let tileStencilState = device.makeDepthStencilState(descriptor: tileStencilDescriptor) else {
+            throw InkMetalRendererError.missingFunctions
+        }
+        self.tileStencilState = tileStencilState
+
+        let samplerDescriptor = MTLSamplerDescriptor()
+        samplerDescriptor.minFilter = .linear
+        samplerDescriptor.magFilter = .linear
+        samplerDescriptor.sAddressMode = .clampToEdge
+        samplerDescriptor.tAddressMode = .clampToEdge
+        guard let tileSampler = device.makeSamplerState(descriptor: samplerDescriptor) else {
+            throw InkMetalRendererError.missingFunctions
+        }
+        self.tileSampler = tileSampler
     }
 
     public func render(
         strokes: [MetalStroke],
         pageSize: SIMD2<Float>,
+        pageOrigin: SIMD2<Float> = .zero,
         descriptor: MTLRenderPassDescriptor,
         commandBuffer: MTLCommandBuffer
     ) {
@@ -105,6 +153,7 @@ public final class InkMetalRenderer {
             }
 
             var page = pageSize
+            var origin = pageOrigin
             var color = stroke.color
             var mode = stroke.mode
             var grain = stroke.grain
@@ -112,6 +161,7 @@ public final class InkMetalRenderer {
             encoder.setStencilReferenceValue(reference)
             encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
             encoder.setVertexBytes(&page, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
+            encoder.setVertexBytes(&origin, length: MemoryLayout<SIMD2<Float>>.size, index: 2)
             encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.size, index: 0)
             encoder.setFragmentBytes(&mode, length: MemoryLayout<Int32>.size, index: 1)
             encoder.setFragmentBytes(&grain, length: MemoryLayout<Float>.size, index: 2)
@@ -128,4 +178,55 @@ public final class InkMetalRenderer {
 
         encoder.endEncoding()
     }
+
+    public func renderTiles(
+        tiles: [(texture: MTLTexture, rect: CGRect)],
+        pageSize: SIMD2<Float>,
+        descriptor: MTLRenderPassDescriptor,
+        commandBuffer: MTLCommandBuffer
+    ) {
+        guard pageSize.x > 0, pageSize.y > 0 else { return }
+
+        descriptor.colorAttachments[0].loadAction = .clear
+        descriptor.colorAttachments[0].storeAction = .store
+        descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        descriptor.stencilAttachment.loadAction = .clear
+        descriptor.stencilAttachment.storeAction = .dontCare
+        descriptor.stencilAttachment.clearStencil = 0
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            return
+        }
+        encoder.setRenderPipelineState(tilePipeline)
+        encoder.setDepthStencilState(tileStencilState)
+        encoder.setFragmentSamplerState(tileSampler, index: 0)
+
+        for tile in tiles {
+            let x0 = Float(tile.rect.minX / CGFloat(pageSize.x)) * 2 - 1
+            let x1 = Float(tile.rect.maxX / CGFloat(pageSize.x)) * 2 - 1
+            let y0 = 1 - Float(tile.rect.minY / CGFloat(pageSize.y)) * 2
+            let y1 = 1 - Float(tile.rect.maxY / CGFloat(pageSize.y)) * 2
+
+            let vertices = [
+                TileVertex(position: SIMD2<Float>(x0, y0), uv: SIMD2<Float>(0, 0)),
+                TileVertex(position: SIMD2<Float>(x1, y0), uv: SIMD2<Float>(1, 0)),
+                TileVertex(position: SIMD2<Float>(x0, y1), uv: SIMD2<Float>(0, 1)),
+                TileVertex(position: SIMD2<Float>(x1, y1), uv: SIMD2<Float>(1, 1))
+            ]
+            vertices.withUnsafeBytes { bytes in
+                if let base = bytes.baseAddress {
+                    encoder.setVertexBytes(base, length: bytes.count, index: 0)
+                }
+            }
+            encoder.setFragmentTexture(tile.texture, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
+
+        encoder.endEncoding()
+    }
+}
+
+private struct TileVertex {
+    var position: SIMD2<Float>
+    var uv: SIMD2<Float>
 }
