@@ -76,3 +76,26 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 
 - 输入到显示延迟、帧时间、采样缺口等指标在阶段 1 开始采集；本文件只记录阶段 0 基线。
 - 模拟器只有 iOS 17.0 runtime；真机为 iPadOS 27.2.1，后续代码需避免使用 iOS 17 之后的新 API，或用 `#available` 守卫。
+
+## 阶段 1B 真机基线（2026-12-06）
+
+| 指标 | 值 |
+|---|---|
+| 连续书写 | 约 10 分钟，25 笔 |
+| 采样总数 | 21,840 |
+| coalesced 批次 | 10,474；最大批次 16 |
+| 同笔画 50 ms 采样缺口 | 0 |
+| 事件处理 p95 | 0.47 ms |
+| 帧间隔 p95 | 8.34 ms（120Hz） |
+| 帧间隔 max | 45.18 ms |
+| FPS（最近 180 帧均值） | 106.9 |
+| 累计丢帧（>12.5 ms） | 363 |
+| 录制轨迹 | 17 笔 / 1,208 点 / 7.44 s，version 1 |
+| 回放 | 使用原始点重放，几何偏差 0（单元测试 `testReplayPreservesEveryPointExactly`） |
+
+说明：
+
+- 363 次丢帧分布在 10 分钟内，多数出现在笔画结束时的完成笔迹缓存合成；p95 仍在 120Hz 帧预算内。
+- 快速直线抬笔时最后一段真实采样（约 4 ms、12 pt）会在抬笔瞬间补画，列为 P0 已知限制，阶段 2B 用预测段缓解。
+- HUD 采样率已改为最近 1 秒窗口，不再受长时间空闲影响。
+- PencilKit 对照页、Perf / LargeDocument 占位页已在真机打开；PencilKit 页可书写。

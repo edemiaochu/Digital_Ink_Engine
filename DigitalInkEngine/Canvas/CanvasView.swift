@@ -20,6 +20,18 @@ final class CanvasView: UIView {
     private var lastFrameTimestamp: CFTimeInterval = 0
     private var frameIntervals: [Double] = []
     private var lastDiagnosticsWrite: TimeInterval = 0
+    private var droppedFrames = 0
+
+    private var isRecording = false
+    private var recordedStrokes: [InkStroke] = []
+    private(set) var lastTrajectory: TrajectoryRecord?
+    private var replayGeneration = 0
+    private var replayWorkItems: [DispatchWorkItem] = []
+    private var isReplaying = false
+    private var recentSampleTimestamps: [TimeInterval] = []
+    private var eventDurations: [Double] = []
+
+    var isCurrentlyRecording: Bool { isRecording }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -92,6 +104,11 @@ final class CanvasView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = inkTouch(from: touches) else { return }
+        if isReplaying {
+            clearCanvas()
+        }
+        let eventStart = CACurrentMediaTime()
+        pipeline.beginStroke()
         let points = consume(touch: touch, event: event)
         guard let first = points.first else { return }
 
@@ -102,10 +119,12 @@ final class CanvasView: UIView {
         }
         activeStroke = stroke
         updateActiveLayer()
+        noteEvent(eventStart)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = inkTouch(from: touches) else { return }
+        let eventStart = CACurrentMediaTime()
         let points = consume(touch: touch, event: event)
         guard !points.isEmpty else { return }
 
@@ -116,10 +135,12 @@ final class CanvasView: UIView {
             activeStroke?.append(makeInkPoint(from: point))
         }
         updateActiveLayer()
+        noteEvent(eventStart)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = inkTouch(from: touches) else { return }
+        let eventStart = CACurrentMediaTime()
         let points = consume(touch: touch, event: event)
         for point in points {
             activeStroke?.append(makeInkPoint(from: point))
@@ -129,10 +150,14 @@ final class CanvasView: UIView {
             stroke.finalize()
             completedStrokes.append(stroke)
             appendToCompletedImage(stroke)
+            if isRecording {
+                recordedStrokes.append(stroke)
+            }
         }
         activeStroke = nil
         updateActiveLayer()
         setNeedsDisplay()
+        noteEvent(eventStart)
         writeDiagnostics(force: true)
     }
 
@@ -214,7 +239,14 @@ final class CanvasView: UIView {
                 isPredicted: false
             )
         }
-        return pipeline.append(events)
+        let accepted = pipeline.append(events)
+        if !accepted.isEmpty {
+            recentSampleTimestamps.append(contentsOf: accepted.map(\.timestamp))
+            if recentSampleTimestamps.count > 512 {
+                recentSampleTimestamps.removeFirst(recentSampleTimestamps.count - 512)
+            }
+        }
+        return accepted
     }
 
     private func makeInkPoint(from input: InkInputPoint) -> InkPoint {
@@ -374,6 +406,177 @@ final class CanvasView: UIView {
         if frameIntervals.count > 180 {
             frameIntervals.removeFirst(frameIntervals.count - 180)
         }
+
+        let refreshRate = Double(max(60, UIScreen.main.maximumFramesPerSecond))
+        if interval > 1.5 / refreshRate {
+            droppedFrames += 1
+        }
+    }
+
+    private func noteEvent(_ start: CFTimeInterval) {
+        let milliseconds = (CACurrentMediaTime() - start) * 1000
+        eventDurations.append(milliseconds)
+        if eventDurations.count > 120 {
+            eventDurations.removeFirst(eventDurations.count - 120)
+        }
+    }
+
+    func metrics() -> CanvasMetrics {
+        let sortedFrames = frameIntervals.sorted()
+        let frameP95 = sortedFrames.isEmpty
+            ? 0
+            : sortedFrames[Int(Double(sortedFrames.count - 1) * 0.95)]
+        let meanFrame = frameIntervals.isEmpty
+            ? 0
+            : frameIntervals.reduce(0, +) / Double(frameIntervals.count)
+        let fps = meanFrame > 0 ? 1 / meanFrame : 0
+
+        let sortedEvents = eventDurations.sorted()
+        let eventP95 = sortedEvents.isEmpty
+            ? 0
+            : sortedEvents[Int(Double(sortedEvents.count - 1) * 0.95)]
+
+        let diagnostics = pipeline.diagnostics
+        let now = diagnostics.lastTimestamp
+        let recentSamples = recentSampleTimestamps.filter { now - $0 <= 1.0 }
+        let sampleRate = Double(recentSamples.count)
+
+        return CanvasMetrics(
+            fps: fps,
+            frameIntervalP95: frameP95,
+            frameIntervalMax: sortedFrames.last ?? 0,
+            droppedFrames: droppedFrames,
+            totalSamples: diagnostics.totalSamples,
+            coalescedBatches: diagnostics.coalescedBatches,
+            sampleGapCount: diagnostics.sampleGapCount,
+            completedStrokes: completedStrokes.count,
+            lastEventMillis: eventDurations.last ?? 0,
+            eventP95Millis: eventP95,
+            sampleRate: sampleRate,
+            isRecording: isRecording,
+            isReplaying: isReplaying
+        )
+    }
+
+    func startRecording() {
+        isRecording = true
+        recordedStrokes.removeAll()
+        lastTrajectory = nil
+        writeDiagnostics(force: true)
+    }
+
+    @discardableResult
+    func stopRecording() -> URL? {
+        guard isRecording else { return nil }
+        isRecording = false
+        defer { writeDiagnostics(force: true) }
+        guard !recordedStrokes.isEmpty else { return nil }
+
+        let record = TrajectoryRecord(
+            deviceModel: "\(UIDevice.current.model) \(UIDevice.current.systemVersion)",
+            pageWidth: Float(bounds.width),
+            pageHeight: Float(bounds.height),
+            strokes: recordedStrokes
+        )
+        lastTrajectory = record
+
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let data = try? TrajectoryCodec.encode(record) else {
+            return nil
+        }
+        let url = documents.appendingPathComponent("trajectory-latest.json")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    func loadLatestTrajectory() -> TrajectoryRecord? {
+        if let lastTrajectory {
+            return lastTrajectory
+        }
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let url = documents.appendingPathComponent("trajectory-latest.json")
+        guard let data = try? Data(contentsOf: url),
+              let record = try? TrajectoryCodec.decode(data) else {
+            return nil
+        }
+        lastTrajectory = record
+        return record
+    }
+
+    func replayLatest(mode: TrajectoryReplayMode = .realTime) {
+        guard let record = loadLatestTrajectory() else { return }
+        replay(record, mode: mode)
+    }
+
+    func replay(_ record: TrajectoryRecord, mode: TrajectoryReplayMode = .realTime) {
+        clearCanvas()
+        guard let steps = try? TrajectoryReplayer(record: record).steps(mode: mode) else { return }
+        let sourceStrokes = record.strokes.filter { !$0.points.isEmpty }
+        guard !sourceStrokes.isEmpty else { return }
+
+        replayGeneration += 1
+        let generation = replayGeneration
+        isReplaying = true
+
+        for step in steps {
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, self.replayGeneration == generation else { return }
+                guard step.strokeIndex < sourceStrokes.count else { return }
+                let source = sourceStrokes[step.strokeIndex]
+
+                if step.isFirstInStroke {
+                    var stroke = InkStroke(
+                        brushID: source.brushID,
+                        color: source.color,
+                        width: source.width
+                    )
+                    stroke.append(step.point)
+                    self.activeStroke = stroke
+                } else {
+                    self.activeStroke?.append(step.point)
+                }
+                self.updateActiveLayer()
+
+                if step.isLastInStroke, var stroke = self.activeStroke {
+                    stroke.finalize()
+                    self.completedStrokes.append(stroke)
+                    self.appendToCompletedImage(stroke)
+                    self.activeStroke = nil
+                    self.updateActiveLayer()
+                    self.setNeedsDisplay()
+                }
+            }
+            replayWorkItems.append(item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + step.at, execute: item)
+        }
+
+        if let last = steps.last {
+            let endItem = DispatchWorkItem { [weak self] in
+                guard let self, self.replayGeneration == generation else { return }
+                self.isReplaying = false
+                self.writeDiagnostics(force: true)
+            }
+            replayWorkItems.append(endItem)
+            DispatchQueue.main.asyncAfter(deadline: .now() + last.at + 0.05, execute: endItem)
+        }
+    }
+
+    func clearCanvas() {
+        replayGeneration += 1
+        replayWorkItems.forEach { $0.cancel() }
+        replayWorkItems.removeAll()
+        isReplaying = false
+        completedStrokes.removeAll()
+        activeStroke = nil
+        completedImage = nil
+        updateActiveLayer()
+        setNeedsDisplay()
     }
 
     private func writeDiagnostics(force: Bool) {
@@ -384,7 +587,8 @@ final class CanvasView: UIView {
             pipeline: pipeline,
             completedStrokes: completedStrokes,
             activeStroke: activeStroke,
-            frameIntervals: frameIntervals
+            frameIntervals: frameIntervals,
+            metrics: metrics()
         )
     }
 }

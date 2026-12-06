@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 1A
+current_stage: 2A
 delivery: push-merge
 ---
 
@@ -24,8 +24,8 @@ delivery: push-merge
 | # | 阶段 | 状态 | 提交 | 验收证据 |
 |---|---|---|---|---|
 | 0 | 工程脚手架与验收基线 | done | 1b26403 | `./Scripts/check.sh` 通过；3 tests 0 failures；`run-device.sh` 安装启动成功；截图 `artifacts/screenshots/stage0-launch.png`；模拟器/真机导出 smoke 通过 |
-| 1A | P0 输入与绘制基线 | in_progress | — | 13 个 InkCore 测试通过；模拟器 UI 冒烟通过；真机 build/install/launch 成功；已修复卡顿、尾笔飘与弧线内侧环影（子像素点坍缩为实心点），等待复测 |
-| 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | pending | — | — |
+| 1A | P0 输入与绘制基线 | done | 7cb7055 | 真机约 10 分钟 / 25 笔 / 21,840 采样；coalesced 10,474（最大 16）；同笔画 50ms 缺口 0；压力/方位角变化可见；无崩溃；环影/尾笔问题已记录 |
+| 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | done | 待填 | HUD 120Hz（p95 8.34ms）；录制 17 笔/1,208 点/7.44s，回放使用原始点（偏差 0）；PencilKit 页可书写；用户确认完成 |
 | 2A | P1 滤波与曲线拟合 | pending | — | — |
 | 2B | P1 预测、回归与调参 | pending | — | — |
 | 3 | P2 笔刷引擎 | pending | — | — |
@@ -59,17 +59,21 @@ delivery: push-merge
 | 2026-12-04 | 0 | XcodeGen 改用 Homebrew 2.49.0（pinned） | GitHub release 下载 120 秒超时（curl 28）；Homebrew 版本精确匹配 2.49.0，记录在 `docs/benchmarks/tooling.md` |
 | 2026-12-04 | 0 | 测试 target 用 `GENERATE_INFOPLIST_FILE=YES`，移除无效的 `hostApplication` 键 | XcodeGen 2.49.0 不识别 hostApplication；由 target 依赖自动推导 TEST_HOST |
 | 2026-12-04 | 0 | 真机自动安装使用已连接 iPad Pro 11 英寸第 2 代 | 当前 devicectl 显示 connected/booted |
+| 2026-12-06 | 1A | 50 ms 采样缺口只在同一笔画内统计 | 笔画之间停顿不是丢采样；`beginStroke()` 重置连续性 |
+| 2026-12-06 | 1B | HUD 采样率改为最近 1 秒窗口 | 长时间空闲会把累计平均拉低，无法反映当前书写采样率 |
+| 2026-12-06 | 1B | 快速直线抬笔补画最后一段真实采样，接受为 P0 限制 | 数据确认非重复绘制；阶段 2B 预测段缓解 |
 
 ## 阻塞
 
-- 阶段：1A
-- 现象 / 命令 / 错误：用户反馈快速直线“抬笔瞬间多画一点”。真机数据（`last-stroke.json`）：35 点、4 ms 间隔、线段中位数 10.7 pt、最后一段 11.7 pt、无反转/重复。判定为最后一次真实采样在抬笔时补画，不是重复绘制；计划在阶段 2B predicted touches 中缓解。
-- 已尝试：13+1 个单元测试、Renderer 冒烟、UI 冒烟通过；真机快照与最后一笔坐标已导出；环影已修复。
-- 需要用户决定或提供：确认是否接受该现象为 P0 已知限制并继续 1B/2A/2B；阶段 1A 的 10 分钟连续书写验收可与 1B 的 HUD 一起补做。
+- 阶段：无
+- 现象 / 命令 / 错误：无
+- 已尝试：—
+- 需要用户决定或提供：无
 
 ## Follow-ups
 
-- 无
+- 快速直线抬笔瞬间最后一段真实采样会补画（约 4 ms / 12 pt），用户已确认接受为 P0 限制，阶段 2B predicted touches 缓解。
+- 笔画结束时的完成笔迹缓存合成偶发 ~45 ms 帧；阶段 3 分块缓存/Metal 解决。
 
 ## 恢复说明
 

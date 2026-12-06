@@ -25,6 +25,13 @@ struct InputDiagnosticsSnapshot: Codable {
     var frameSamples: Int
     var frameIntervalP95: Double?
     var frameIntervalMax: Double?
+    var fps: Double
+    var droppedFrames: Int
+    var lastEventMillis: Double
+    var eventP95Millis: Double
+    var sampleRate: Double
+    var isRecording: Bool
+    var isReplaying: Bool
 }
 
 enum InputDiagnosticsWriter {
@@ -32,7 +39,8 @@ enum InputDiagnosticsWriter {
         pipeline: InkInputPipeline,
         completedStrokes: [InkStroke],
         activeStroke: InkStroke?,
-        frameIntervals: [Double]
+        frameIntervals: [Double],
+        metrics: CanvasMetrics
     ) {
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             return
@@ -69,7 +77,14 @@ enum InputDiagnosticsWriter {
             lastStrokeAzimuthMax: azimuths.max(),
             frameSamples: frameIntervals.count,
             frameIntervalP95: sortedFrames.isEmpty ? nil : sortedFrames[p95Index],
-            frameIntervalMax: sortedFrames.last
+            frameIntervalMax: sortedFrames.last,
+            fps: metrics.fps,
+            droppedFrames: metrics.droppedFrames,
+            lastEventMillis: metrics.lastEventMillis,
+            eventP95Millis: metrics.eventP95Millis,
+            sampleRate: metrics.sampleRate,
+            isRecording: metrics.isRecording,
+            isReplaying: metrics.isReplaying
         )
 
         let encoder = JSONEncoder()

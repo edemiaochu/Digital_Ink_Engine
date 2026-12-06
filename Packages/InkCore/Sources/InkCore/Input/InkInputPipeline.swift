@@ -28,6 +28,13 @@ public final class InkInputPipeline {
         self.gapThreshold = gapThreshold
     }
 
+    /// Reset continuity tracking at the start of each stroke so gaps between
+    /// strokes are not reported as dropped samples.
+    public func beginStroke() {
+        lastAcceptedTimestamp = nil
+        previousInputTimestamp = nil
+    }
+
     @discardableResult
     public func append(_ events: [RawSampleEvent]) -> [InkInputPoint] {
         guard !events.isEmpty else { return [] }

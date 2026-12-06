@@ -2,22 +2,37 @@ import UIKit
 
 final class CanvasViewController: UIViewController {
     private let canvasView = CanvasView()
+    private let hudView = HUDView()
+    private let recordButton = UIButton(type: .system)
+    private let replayButton = UIButton(type: .system)
+    private let clearButton = UIButton(type: .system)
+    private let benchmarksButton = UIButton(type: .system)
     private let snapshotButton = UIButton(type: .system)
+    private var hudTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+
         canvasView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(canvasView)
 
+        configureButton(recordButton, title: "Record", identifier: "recordButton", action: #selector(toggleRecording))
+        configureButton(replayButton, title: "Replay", identifier: "replayButton", action: #selector(replay))
+        configureButton(clearButton, title: "Clear", identifier: "clearButton", action: #selector(clearCanvas))
+        configureButton(benchmarksButton, title: "Benchmarks", identifier: "benchmarksButton", action: #selector(showBenchmarks))
+        configureButton(snapshotButton, title: "Snapshot", identifier: "snapshotButton", action: #selector(saveSnapshot))
+
+        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, benchmarksButton])
+        toolbar.axis = .horizontal
+        toolbar.spacing = 6
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(toolbar)
+
+        hudView.translatesAutoresizingMaskIntoConstraints = false
+        hudView.accessibilityIdentifier = "hudView"
+        view.addSubview(hudView)
         snapshotButton.translatesAutoresizingMaskIntoConstraints = false
-        snapshotButton.setTitle("Snapshot", for: .normal)
-        snapshotButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
-        snapshotButton.accessibilityIdentifier = "snapshotButton"
-        snapshotButton.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.88)
-        snapshotButton.layer.cornerRadius = 8
-        snapshotButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        snapshotButton.addTarget(self, action: #selector(saveSnapshot), for: .touchUpInside)
         view.addSubview(snapshotButton)
 
         NSLayoutConstraint.activate([
@@ -26,9 +41,79 @@ final class CanvasViewController: UIViewController {
             canvasView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             canvasView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
 
-            snapshotButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
-            snapshotButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12)
+            toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            toolbar.trailingAnchor.constraint(lessThanOrEqualTo: snapshotButton.leadingAnchor, constant: -8),
+
+            snapshotButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
+            snapshotButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+
+            hudView.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 8),
+            hudView.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
+            hudView.widthAnchor.constraint(equalToConstant: 330)
         ])
+
+        startHUD()
+    }
+
+    deinit {
+        hudTimer?.invalidate()
+    }
+
+    private func configureButton(
+        _ button: UIButton,
+        title: String,
+        identifier: String,
+        action: Selector
+    ) {
+        button.setTitle(title, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+        button.accessibilityIdentifier = identifier
+        button.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.9)
+        button.layer.cornerRadius = 8
+        button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        button.addTarget(self, action: action, for: .touchUpInside)
+    }
+
+    private func startHUD() {
+        hudTimer?.invalidate()
+        hudTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.hudView.update(self.canvasView.metrics())
+        }
+        hudView.update(canvasView.metrics())
+    }
+
+    @objc private func toggleRecording() {
+        if canvasView.isCurrentlyRecording {
+            let url = canvasView.stopRecording()
+            recordButton.setTitle("Record", for: .normal)
+            let alert = UIAlertController(
+                title: url == nil ? "Recording empty" : "Recording saved",
+                message: url?.lastPathComponent ?? "No strokes were recorded.",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+        } else {
+            canvasView.startRecording()
+            recordButton.setTitle("Stop", for: .normal)
+        }
+    }
+
+    @objc private func replay() {
+        canvasView.replayLatest()
+    }
+
+    @objc private func clearCanvas() {
+        canvasView.clearCanvas()
+    }
+
+    @objc private func showBenchmarks() {
+        let controller = BenchmarkViewController()
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.modalPresentationStyle = .formSheet
+        present(navigation, animated: true)
     }
 
     @objc private func saveSnapshot() {
