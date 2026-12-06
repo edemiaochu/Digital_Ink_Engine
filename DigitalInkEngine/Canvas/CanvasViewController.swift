@@ -7,6 +7,7 @@ final class CanvasViewController: UIViewController {
     private let replayButton = UIButton(type: .system)
     private let clearButton = UIButton(type: .system)
     private let benchmarksButton = UIButton(type: .system)
+    private let filterButton = UIButton(type: .system)
     private let snapshotButton = UIButton(type: .system)
     private var hudTimer: Timer?
 
@@ -21,9 +22,10 @@ final class CanvasViewController: UIViewController {
         configureButton(replayButton, title: "Replay", identifier: "replayButton", action: #selector(replay))
         configureButton(clearButton, title: "Clear", identifier: "clearButton", action: #selector(clearCanvas))
         configureButton(benchmarksButton, title: "Benchmarks", identifier: "benchmarksButton", action: #selector(showBenchmarks))
+        configureButton(filterButton, title: "Filter On", identifier: "filterButton", action: #selector(toggleFilter))
         configureButton(snapshotButton, title: "Snapshot", identifier: "snapshotButton", action: #selector(saveSnapshot))
 
-        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, benchmarksButton])
+        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, filterButton, benchmarksButton])
         toolbar.axis = .horizontal
         toolbar.spacing = 6
         toolbar.translatesAutoresizingMaskIntoConstraints = false
@@ -54,6 +56,7 @@ final class CanvasViewController: UIViewController {
         ])
 
         startHUD()
+        updateFilterButtonTitle()
     }
 
     deinit {
@@ -107,6 +110,15 @@ final class CanvasViewController: UIViewController {
 
     @objc private func clearCanvas() {
         canvasView.clearCanvas()
+    }
+
+    @objc private func toggleFilter() {
+        canvasView.toggleSmoothing()
+        updateFilterButtonTitle()
+    }
+
+    private func updateFilterButtonTitle() {
+        filterButton.setTitle(canvasView.isSmoothingEnabled ? "Filter On" : "Filter Off", for: .normal)
     }
 
     @objc private func showBenchmarks() {

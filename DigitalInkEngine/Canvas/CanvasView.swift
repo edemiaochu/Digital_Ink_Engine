@@ -1,5 +1,6 @@
 import UIKit
 import InkCore
+import simd
 
 final class CanvasView: UIView {
     private let pipeline = InkInputPipeline()
@@ -31,7 +32,21 @@ final class CanvasView: UIView {
     private var recentSampleTimestamps: [TimeInterval] = []
     private var eventDurations: [Double] = []
 
+    private var smoothingEnabled: Bool = {
+        if let value = UserDefaults.standard.object(forKey: "ink.filterEnabled.v2") {
+            if let bool = value as? Bool {
+                return bool
+            }
+            if let string = value as? String {
+                return !(string == "NO" || string == "false" || string == "0")
+            }
+        }
+        return true
+    }()
+    private lazy var smoothingPipeline = InkSmoothingPipeline(enabled: smoothingEnabled)
+
     var isCurrentlyRecording: Bool { isRecording }
+    var isSmoothingEnabled: Bool { smoothingEnabled }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -202,7 +217,7 @@ final class CanvasView: UIView {
             completedImage?.draw(at: bounds.origin)
             InkCGRenderer.draw(
                 strokes: [],
-                activeStroke: activeStroke,
+                activeStroke: activeStroke.map { displayStroke(for: $0) },
                 in: context.cgContext,
                 transform: pageTransform
             )
@@ -298,12 +313,50 @@ final class CanvasView: UIView {
         }
     }
 
+    private func displayStroke(for stroke: InkStroke) -> InkStroke {
+        guard smoothingEnabled else { return stroke }
+        var display = stroke
+        let filtered = smoothingPipeline.process(stroke.points)
+        if shouldApplyCurveFitting(filtered) {
+            display.points = CatmullRomFitter.fit(points: filtered, spacing: 1.0)
+        } else {
+            display.points = filtered
+        }
+        return display
+    }
+
+    /// Preserve short strokes and sharp turns (Chinese strokes, hooks) by
+    /// skipping Catmull-Rom where it would visibly round a corner.
+    private func shouldApplyCurveFitting(_ points: [InkPoint]) -> Bool {
+        guard points.count >= 4 else { return false }
+
+        var maximumTurnDegrees = 0.0
+        for index in 1..<(points.count - 1) {
+            let previous = points[index - 1]
+            let current = points[index]
+            let next = points[index + 1]
+
+            let v1 = SIMD2<Double>(Double(current.x - previous.x), Double(current.y - previous.y))
+            let v2 = SIMD2<Double>(Double(next.x - current.x), Double(next.y - current.y))
+            let length1 = simd_length(v1)
+            let length2 = simd_length(v2)
+            guard length1 > 0.001, length2 > 0.001 else { continue }
+
+            let cosine = max(-1, min(1, simd_dot(v1, v2) / (length1 * length2)))
+            let degrees = acos(cosine) * 180.0 / Double.pi
+            maximumTurnDegrees = max(maximumTurnDegrees, degrees)
+        }
+
+        return maximumTurnDegrees < 35
+    }
+
     private func updateActiveLayer() {
-        guard let stroke = activeStroke, !stroke.points.isEmpty else {
+        guard let rawStroke = activeStroke, !rawStroke.points.isEmpty else {
             activeLayer.path = nil
             return
         }
 
+        let stroke = displayStroke(for: rawStroke)
         let rendered = InkCGRenderer.makeStrokePath(for: stroke, transform: pageTransform)
         activeLayer.path = rendered.path
         activeLayer.lineWidth = CGFloat(stroke.width * pageTransform.scale)
@@ -322,11 +375,12 @@ final class CanvasView: UIView {
         format.scale = window?.screen.scale ?? UIScreen.main.scale
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        let display = displayStroke(for: stroke)
 
         completedImage = renderer.image { context in
             completedImage?.draw(at: bounds.origin)
             InkCGRenderer.draw(
-                strokes: [stroke],
+                strokes: [display],
                 activeStroke: nil,
                 in: context.cgContext,
                 transform: pageTransform
@@ -339,11 +393,13 @@ final class CanvasView: UIView {
         format.scale = window?.screen.scale ?? UIScreen.main.scale
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        let displayStrokes = completedStrokes.map { displayStroke(for: $0) }
+        let displayActive = stroke.map { displayStroke(for: $0) }
 
         return renderer.image { context in
             InkCGRenderer.draw(
-                strokes: completedStrokes,
-                activeStroke: stroke,
+                strokes: displayStrokes,
+                activeStroke: displayActive,
                 in: context.cgContext,
                 transform: pageTransform
             )
@@ -565,6 +621,16 @@ final class CanvasView: UIView {
             replayWorkItems.append(endItem)
             DispatchQueue.main.asyncAfter(deadline: .now() + last.at + 0.05, execute: endItem)
         }
+    }
+
+    func toggleSmoothing() {
+        smoothingEnabled.toggle()
+        UserDefaults.standard.set(smoothingEnabled, forKey: "ink.filterEnabled.v2")
+        smoothingPipeline = InkSmoothingPipeline(enabled: smoothingEnabled)
+        completedImage = makeCompletedImage(adding: nil)
+        updateActiveLayer()
+        setNeedsDisplay()
+        writeDiagnostics(force: true)
     }
 
     func clearCanvas() {

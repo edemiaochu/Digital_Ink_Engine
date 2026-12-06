@@ -99,3 +99,11 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 快速直线抬笔时最后一段真实采样（约 4 ms、12 pt）会在抬笔瞬间补画，列为 P0 已知限制，阶段 2B 用预测段缓解。
 - HUD 采样率已改为最近 1 秒窗口，不再受长时间空闲影响。
 - PencilKit 对照页、Perf / LargeDocument 占位页已在真机打开；PencilKit 页可书写。
+
+## 阶段 2A 真机基线（2026-12-06）
+
+- 对比内容：Filter On / Filter Off 各写汉字转折、短笔画、小圆弧、快速直线。
+- 用户结论：**Filter On 效果更好**；转折与短笔画不再明显变圆/丢细节。
+- 参数：One Euro `minCutoff=2.0`、`beta=0.02`、`dCutoff=1.0`；Catmull-Rom 仅在最大转角 < 35° 且点数 ≥ 4 时启用。
+- 诊断（约 20 笔、3,993 采样）：FPS 114.2；帧间隔 p95 8.34 ms；max 47.05 ms；丢帧 28；采样缺口 0；事件处理 p95 0.62 ms；单次事件 max 28.82 ms（笔画结束缓存合成，阶段 3 分块缓存优化）。
+- 采样率（最近 1 秒）175/s，证明 HUD 滚动窗口已生效。

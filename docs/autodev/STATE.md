@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 2A
+current_stage: 2B
 delivery: push-merge
 ---
 
@@ -26,7 +26,7 @@ delivery: push-merge
 | 0 | 工程脚手架与验收基线 | done | 1b26403 | `./Scripts/check.sh` 通过；3 tests 0 failures；`run-device.sh` 安装启动成功；截图 `artifacts/screenshots/stage0-launch.png`；模拟器/真机导出 smoke 通过 |
 | 1A | P0 输入与绘制基线 | done | 7cb7055 | 真机约 10 分钟 / 25 笔 / 21,840 采样；coalesced 10,474（最大 16）；同笔画 50ms 缺口 0；压力/方位角变化可见；无崩溃；环影/尾笔问题已记录 |
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | done | 6b3b981 | HUD 120Hz（p95 8.34ms）；录制 17 笔/1,208 点/7.44s，回放使用原始点（偏差 0）；PencilKit 页可书写；用户确认完成 |
-| 2A | P1 滤波与曲线拟合 | pending | — | — |
+| 2A | P1 滤波与曲线拟合 | done | 待填 | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
 | 2B | P1 预测、回归与调参 | pending | — | — |
 | 3 | P2 笔刷引擎 | pending | — | — |
 | 4A | P3-A1 几何核心 | pending | — | — |
@@ -62,6 +62,9 @@ delivery: push-merge
 | 2026-12-06 | 1A | 50 ms 采样缺口只在同一笔画内统计 | 笔画之间停顿不是丢采样；`beginStroke()` 重置连续性 |
 | 2026-12-06 | 1B | HUD 采样率改为最近 1 秒窗口 | 长时间空闲会把累计平均拉低，无法反映当前书写采样率 |
 | 2026-12-06 | 1B | 快速直线抬笔补画最后一段真实采样，接受为 P0 限制 | 数据确认非重复绘制；阶段 2B 预测段缓解 |
+| 2026-12-06 | 2A | One Euro 默认 minCutoff 2.0 / beta 0.02 | 用户反馈默认 1.0/0.007 过度平滑；降低低速平滑、提高高速响应 |
+| 2026-12-06 | 2A | Catmull-Rom 仅在最大转角 < 35° 且点数 ≥ 4 时启用 | 保留汉字转折、钩和短笔画；平滑弧线仍启用拟合 |
+| 2026-12-06 | 2A | 滤波开关偏好键改为 `ink.filterEnabled.v2` | 避免旧测试值导致新默认参数不生效 |
 
 ## 阻塞
 
@@ -74,6 +77,7 @@ delivery: push-merge
 
 - 快速直线抬笔瞬间最后一段真实采样会补画（约 4 ms / 12 pt），用户已确认接受为 P0 限制，阶段 2B predicted touches 缓解。
 - 笔画结束时的完成笔迹缓存合成偶发 ~45 ms 帧；阶段 3 分块缓存/Metal 解决。
+- 阶段 2A 单次事件 max 28.8 ms，位于笔画结束缓存合成路径；阶段 3 优化。
 
 ## 恢复说明
 
