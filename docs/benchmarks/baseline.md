@@ -131,3 +131,11 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 真机快照：`artifacts/screenshots/stage5-metal.png`，21 笔 / 5,058 采样。
 - 自动化：`RendererSmokeTests.testHostShaderRendersStrokeMesh`、`MetalCGSnapshotTests.testMetalAndCGBoundsMatch` 通过（位置包围盒误差 ≤2 px）。
 - 已知问题：半透明荧光笔的网格由重叠三角形/圆盘组成，Metal alpha 混合会在重叠处加深，快照中出现规律条纹；阶段 6 用单次覆盖（stencil/离屏 mask）修复。
+
+## 阶段 6 GPU 笔刷（2026-12-06）
+
+- 顶点属性：`StrokeVertex` 增加 pressure/altitude/azimuth，Metal 着色器读取并插值；为后续 GPU 笔刷参数做好准备。
+- Pencil：fragment 模式 1，程序化 hash 颗粒 + 明暗扰动，消除与 Pen 过于相似的问题。
+- 高亮笔：单次覆盖 stencil（每笔唯一 reference，`notEqual/replace`），重叠三角形不会重复 alpha 混合，条纹消失。
+- 自动化：`GPUBrushMatrixTests` 断言 5 笔刷均有墨迹、荧光笔平均暗度 < Pen 的 75%、Pencil 暗度方差 > Pen、Brush 覆盖 > Ballpoint；`MetalCGSnapshotTests` 仍通过。
+- 用户真机确认可继续（未报告高亮笔条纹/铅笔颗粒异常）。

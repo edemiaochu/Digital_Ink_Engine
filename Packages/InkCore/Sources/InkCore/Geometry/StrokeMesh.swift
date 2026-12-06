@@ -5,11 +5,24 @@ public struct StrokeVertex: Equatable {
     public var position: SIMD2<Float>
     public var uv: SIMD2<Float>
     public var width: Float
+    public var pressure: Float
+    public var altitude: Float
+    public var azimuth: Float
 
-    public init(position: SIMD2<Float>, uv: SIMD2<Float>, width: Float) {
+    public init(
+        position: SIMD2<Float>,
+        uv: SIMD2<Float>,
+        width: Float,
+        pressure: Float = 0,
+        altitude: Float = 0,
+        azimuth: Float = 0
+    ) {
         self.position = position
         self.uv = uv
         self.width = width
+        self.pressure = pressure
+        self.altitude = altitude
+        self.azimuth = azimuth
     }
 }
 
@@ -62,5 +75,8 @@ public enum StrokeVertexLayout {
     public static let positionOffset = MemoryLayout<StrokeVertex>.offset(of: \.position) ?? 0
     public static let uvOffset = MemoryLayout<StrokeVertex>.offset(of: \.uv) ?? 0
     public static let widthOffset = MemoryLayout<StrokeVertex>.offset(of: \.width) ?? 0
+    public static let pressureOffset = MemoryLayout<StrokeVertex>.offset(of: \.pressure) ?? 0
+    public static let altitudeOffset = MemoryLayout<StrokeVertex>.offset(of: \.altitude) ?? 0
+    public static let azimuthOffset = MemoryLayout<StrokeVertex>.offset(of: \.azimuth) ?? 0
     public static let indexSize = MemoryLayout<UInt32>.size
 }

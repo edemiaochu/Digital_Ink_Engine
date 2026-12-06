@@ -76,6 +76,19 @@ final class MetalCGSnapshotTests: XCTestCase {
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
 
+        let stencilDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .stencil8,
+            width: size,
+            height: size,
+            mipmapped: false
+        )
+        stencilDescriptor.usage = [.renderTarget]
+        stencilDescriptor.storageMode = .private
+        pass.stencilAttachment.texture = try XCTUnwrap(device.makeTexture(descriptor: stencilDescriptor))
+        pass.stencilAttachment.loadAction = .clear
+        pass.stencilAttachment.storeAction = .dontCare
+        pass.stencilAttachment.clearStencil = 0
+
         let queue = try XCTUnwrap(device.makeCommandQueue())
         let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
         renderer.render(

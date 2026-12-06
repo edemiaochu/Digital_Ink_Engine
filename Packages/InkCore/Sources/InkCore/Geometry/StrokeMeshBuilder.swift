@@ -112,12 +112,18 @@ public final class StrokeMeshBuilder {
         vertices.append(StrokeVertex(
             position: sample.position,
             uv: SIMD2<Float>(0, cumulativeLength),
-            width: sample.width
+            width: sample.width,
+            pressure: sample.pressure,
+            altitude: sample.altitude,
+            azimuth: sample.azimuth
         ))
         vertices.append(StrokeVertex(
             position: sample.position,
             uv: SIMD2<Float>(1, cumulativeLength),
-            width: sample.width
+            width: sample.width,
+            pressure: sample.pressure,
+            altitude: sample.altitude,
+            azimuth: sample.azimuth
         ))
 
         updateNormalLocked(at: index)
@@ -178,7 +184,10 @@ public final class StrokeMeshBuilder {
         vertices.append(StrokeVertex(
             position: current,
             uv: SIMD2<Float>(0.5, 0.5),
-            width: samples[index].width
+            width: samples[index].width,
+            pressure: samples[index].pressure,
+            altitude: samples[index].altitude,
+            azimuth: samples[index].azimuth
         ))
 
         let startAngle = atan2(incoming.y, incoming.x) + Float.pi / 2
@@ -193,7 +202,10 @@ public final class StrokeMeshBuilder {
             vertices.append(StrokeVertex(
                 position: position,
                 uv: SIMD2<Float>(0.5 + 0.5 * cos(theta), 0.5 + 0.5 * sin(theta)),
-                width: samples[index].width
+                width: samples[index].width,
+                pressure: samples[index].pressure,
+                altitude: samples[index].altitude,
+                azimuth: samples[index].azimuth
             ))
             if step > 0 {
                 indices.append(contentsOf: [centerIndex, previousIndex, vertexIndex])
@@ -210,13 +222,19 @@ public final class StrokeMeshBuilder {
             center: first.position,
             radius: first.width / 2,
             direction: startDirection,
-            backward: true
+            backward: true,
+            pressure: first.pressure,
+            altitude: first.altitude,
+            azimuth: first.azimuth
         )
         addCapLocked(
             center: last.position,
             radius: last.width / 2,
             direction: endDirection,
-            backward: false
+            backward: false,
+            pressure: last.pressure,
+            altitude: last.altitude,
+            azimuth: last.azimuth
         )
     }
 
@@ -224,7 +242,10 @@ public final class StrokeMeshBuilder {
         center: SIMD2<Float>,
         radius: Float,
         direction: SIMD2<Float>,
-        backward: Bool
+        backward: Bool,
+        pressure: Float,
+        altitude: Float,
+        azimuth: Float
     ) {
         let length = simd_length(direction)
         guard length > 0.0001, radius > 0.01 else { return }
@@ -236,7 +257,10 @@ public final class StrokeMeshBuilder {
         vertices.append(StrokeVertex(
             position: center,
             uv: SIMD2<Float>(0.5, 0.5),
-            width: radius * 2
+            width: radius * 2,
+            pressure: pressure,
+            altitude: altitude,
+            azimuth: azimuth
         ))
 
         let segments = capSegments
@@ -249,7 +273,10 @@ public final class StrokeMeshBuilder {
             vertices.append(StrokeVertex(
                 position: position,
                 uv: SIMD2<Float>(0.5 + 0.5 * cos(theta), 0.5 + 0.5 * sin(theta)),
-                width: radius * 2
+                width: radius * 2,
+                pressure: pressure,
+                altitude: altitude,
+                azimuth: azimuth
             ))
             if step > 0 {
                 indices.append(contentsOf: [centerIndex, previousIndex, vertexIndex])
@@ -267,7 +294,10 @@ public final class StrokeMeshBuilder {
         vertices.append(StrokeVertex(
             position: sample.position,
             uv: SIMD2<Float>(0.5, 0.5),
-            width: sample.width
+            width: sample.width,
+            pressure: sample.pressure,
+            altitude: sample.altitude,
+            azimuth: sample.azimuth
         ))
 
         let segments = capSegments * 2
@@ -279,7 +309,10 @@ public final class StrokeMeshBuilder {
             vertices.append(StrokeVertex(
                 position: position,
                 uv: SIMD2<Float>(0.5 + 0.5 * cos(theta), 0.5 + 0.5 * sin(theta)),
-                width: sample.width
+                width: sample.width,
+                pressure: sample.pressure,
+                altitude: sample.altitude,
+                azimuth: sample.azimuth
             ))
             if step > 0 {
                 indices.append(contentsOf: [centerIndex, previousIndex, vertexIndex])

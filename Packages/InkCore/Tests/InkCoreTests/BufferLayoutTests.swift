@@ -7,6 +7,10 @@ final class BufferLayoutTests: XCTestCase {
         XCTAssertEqual(StrokeVertexLayout.positionOffset, 0)
         XCTAssertGreaterThan(StrokeVertexLayout.uvOffset, StrokeVertexLayout.positionOffset)
         XCTAssertGreaterThan(StrokeVertexLayout.widthOffset, StrokeVertexLayout.uvOffset)
+        XCTAssertGreaterThan(StrokeVertexLayout.pressureOffset, StrokeVertexLayout.widthOffset)
+        XCTAssertGreaterThan(StrokeVertexLayout.altitudeOffset, StrokeVertexLayout.pressureOffset)
+        XCTAssertGreaterThan(StrokeVertexLayout.azimuthOffset, StrokeVertexLayout.altitudeOffset)
+        XCTAssertLessThanOrEqual(StrokeVertexLayout.azimuthOffset + MemoryLayout<Float>.size, StrokeVertexLayout.stride)
         XCTAssertLessThanOrEqual(StrokeVertexLayout.widthOffset + MemoryLayout<Float>.size, StrokeVertexLayout.stride)
         XCTAssertEqual(StrokeVertexLayout.indexSize, 4)
     }

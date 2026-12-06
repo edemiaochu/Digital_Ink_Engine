@@ -5,10 +5,19 @@ import simd
 public struct MetalStroke {
     public var mesh: StrokeMesh
     public var color: SIMD4<Float>
+    public var mode: Int32
+    public var grain: Float
 
-    public init(mesh: StrokeMesh, color: SIMD4<Float>) {
+    public init(
+        mesh: StrokeMesh,
+        color: SIMD4<Float>,
+        mode: Int32 = 0,
+        grain: Float = 0
+    ) {
         self.mesh = mesh
         self.color = color
+        self.mode = mode
+        self.grain = grain
     }
 }
 
@@ -20,6 +29,7 @@ public enum InkMetalRendererError: Error {
 public final class InkMetalRenderer {
     private let device: MTLDevice
     private let pipeline: MTLRenderPipelineState
+    private let stencilState: MTLDepthStencilState
 
     public init(device: MTLDevice, library: MTLLibrary) throws {
         self.device = device
@@ -32,6 +42,7 @@ public final class InkMetalRenderer {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
+        descriptor.stencilAttachmentPixelFormat = .stencil8
         let attachment = descriptor.colorAttachments[0]
         attachment?.pixelFormat = .bgra8Unorm
         attachment?.isBlendingEnabled = true
@@ -45,6 +56,20 @@ public final class InkMetalRenderer {
         } catch {
             throw InkMetalRendererError.pipeline(error)
         }
+
+        let stencilDescriptor = MTLDepthStencilDescriptor()
+        let stencil = MTLStencilDescriptor()
+        stencil.stencilCompareFunction = .notEqual
+        stencil.stencilFailureOperation = .keep
+        stencil.depthFailureOperation = .keep
+        stencil.depthStencilPassOperation = .replace
+        stencil.writeMask = 0xFF
+        stencilDescriptor.frontFaceStencil = stencil
+        stencilDescriptor.backFaceStencil = stencil
+        guard let stencilState = device.makeDepthStencilState(descriptor: stencilDescriptor) else {
+            throw InkMetalRendererError.missingFunctions
+        }
+        self.stencilState = stencilState
     }
 
     public func render(
@@ -59,6 +84,9 @@ public final class InkMetalRenderer {
         }
 
         encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(stencilState)
+
+        var reference: UInt32 = 1
         for stroke in strokes {
             guard !stroke.mesh.vertices.isEmpty, !stroke.mesh.indices.isEmpty else { continue }
 
@@ -78,10 +106,15 @@ public final class InkMetalRenderer {
 
             var page = pageSize
             var color = stroke.color
+            var mode = stroke.mode
+            var grain = stroke.grain
 
+            encoder.setStencilReferenceValue(reference)
             encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
             encoder.setVertexBytes(&page, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
             encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.size, index: 0)
+            encoder.setFragmentBytes(&mode, length: MemoryLayout<Int32>.size, index: 1)
+            encoder.setFragmentBytes(&grain, length: MemoryLayout<Float>.size, index: 2)
             encoder.drawIndexedPrimitives(
                 type: .triangle,
                 indexCount: stroke.mesh.indices.count,
@@ -89,6 +122,8 @@ public final class InkMetalRenderer {
                 indexBuffer: indexBuffer,
                 indexBufferOffset: 0
             )
+
+            reference = reference == 255 ? 1 : reference + 1
         }
 
         encoder.endEncoding()

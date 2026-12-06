@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 6
+current_stage: 8
 delivery: push-merge
 ---
 
@@ -32,9 +32,9 @@ delivery: push-merge
 | 4A | P3-A1 几何核心 | done | d8d126c | 54 个测试通过；增量=全量；圆角 cap/join、退化/急转弯、并发 snapshot；10k 点构建 17.4ms（模拟器） |
 | 4B | P3-A2 缓冲、基准与后台 finalize | done | 541ffd5 | BufferLayout/GeometryGolden 通过；10k 真机 25.76ms；BackgroundMeshFinalizer 完成/取消/最新代次测试通过 |
 | 5 | P3-B1 Metal 基础管线 | done | db03da4 | Metal 默认开启；用户确认正常；Metal/CG 包围盒误差 ≤2px；FPS 118.6、p95 8.34ms；高亮笔重叠条纹留阶段 6 |
-| 6 | P3-B2 GPU 笔刷基础 | in_progress | — | — |
-| 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | pending | — | — |
-| 8 | P3-B4 分块缓存基础 | pending | — | — |
+| 6 | P3-B2 GPU 笔刷基础 | done | 待填 | pressure/altitude/azimuth 顶点属性；BrushEngine 参数上传；GPU 笔刷布局测试 |
+| 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | done | 待填 | Pencil 颗粒；高亮笔 stencil 单次覆盖；GPUBrushMatrix 通过；用户确认继续 |
+| 8 | P3-B4 分块缓存基础 | in_progress | — | — |
 | 9 | P3-B5 脏区失效与跨 tile 合成 | pending | — | — |
 | 10 | P3-B6 增量缓冲与画布视口 | pending | — | — |
 | 11 | P3-B7 Tile LOD、Retina 与 120Hz | pending | — | — |
@@ -75,6 +75,8 @@ delivery: push-merge
 | 2026-12-06 | 4B | Join 使用圆角扇面，未实现 Miter Limit | 默认圆角避免尖刺；Miter 留到需要时再补 |
 | 2026-12-06 | 5 | Metal 默认开启，CG 作为回退 | 阶段 5 要求 Metal 主路径；用户可随时 Metal On/Off |
 | 2026-12-06 | 5 | 完成笔迹网格按 UUID 缓存，活动/预测笔迹每次重建 | 阶段 5 先保证正确性；阶段 7 分块缓存/增量优化 |
+| 2026-12-06 | 6 | 半透明笔刷用 stencil 单次覆盖（notEqual/replace，每笔唯一 reference） | 消除重叠三角形 alpha 加深；reference 超过 255 时回绕，长会话后续可改为分块重置 |
+| 2026-12-06 | 6 | Pencil 颗粒在 fragment 用程序化 hash | 无需纹理资源即可验证 GPU 笔刷模式；后续可换纹理图集 |
 
 ## 阻塞
 
@@ -91,7 +93,7 @@ delivery: push-merge
 - 阶段 2B：拖尾/闪烁已修复，用户确认。
 - 阶段 3：Pencil 颗粒纹理留到阶段 6；当前用透明度/压力区分。
 - 阶段 4B：BackgroundMeshFinalizer 已实现但尚未接入渲染路径；阶段 5/6 接入。
-- 阶段 5：半透明笔刷网格重叠导致 Metal alpha 加深，阶段 6 单次覆盖修复。
+- 阶段 5：半透明笔刷网格重叠导致 Metal alpha 加深，阶段 6 已用 stencil 单次覆盖修复。
 
 ## 恢复说明
 

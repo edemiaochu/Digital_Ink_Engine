@@ -7,13 +7,25 @@ public struct BrushSample: Equatable {
     public var alpha: Float
     public var speed: Float
     public var pressure: Float
+    public var altitude: Float
+    public var azimuth: Float
 
-    public init(position: SIMD2<Float>, width: Float, alpha: Float, speed: Float, pressure: Float) {
+    public init(
+        position: SIMD2<Float>,
+        width: Float,
+        alpha: Float,
+        speed: Float,
+        pressure: Float,
+        altitude: Float = 0,
+        azimuth: Float = 0
+    ) {
         self.position = position
         self.width = width
         self.alpha = alpha
         self.speed = speed
         self.pressure = pressure
+        self.altitude = altitude
+        self.azimuth = azimuth
     }
 }
 
@@ -58,7 +70,9 @@ public enum BrushEngine {
                 width: width,
                 alpha: alpha,
                 speed: smoothedSpeed,
-                pressure: pressure
+                pressure: pressure,
+                altitude: point.altitude,
+                azimuth: point.azimuth
             ))
         }
 

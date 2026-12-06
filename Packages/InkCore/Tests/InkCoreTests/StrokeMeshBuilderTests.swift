@@ -63,6 +63,36 @@ final class StrokeMeshBuilderTests: XCTestCase {
         XCTAssertEqual(first, second)
     }
 
+    func testVertexCarriesBrushAttributes() throws {
+        let first = BrushSample(
+            position: SIMD2<Float>(0, 0),
+            width: 6,
+            alpha: 0.8,
+            speed: 0,
+            pressure: 0.7,
+            altitude: 0.8,
+            azimuth: 0.4
+        )
+        let second = BrushSample(
+            position: SIMD2<Float>(10, 0),
+            width: 4,
+            alpha: 0.8,
+            speed: 0,
+            pressure: 0.3,
+            altitude: 0.5,
+            azimuth: 0.2
+        )
+        let mesh = StrokeMeshBuilder.build(samples: [first, second])
+        let left = try XCTUnwrap(mesh.vertices.first)
+
+        XCTAssertEqual(left.pressure, 0.7, accuracy: 0.001)
+        XCTAssertEqual(left.altitude, 0.8, accuracy: 0.001)
+        XCTAssertEqual(left.azimuth, 0.4, accuracy: 0.001)
+        XCTAssertEqual(StrokeVertexLayout.pressureOffset, 20)
+        XCTAssertEqual(StrokeVertexLayout.altitudeOffset, 24)
+        XCTAssertEqual(StrokeVertexLayout.azimuthOffset, 28)
+    }
+
     private func makeLine() -> [BrushSample] {
         (0..<5).map { sample(Float($0) * 10, 0) }
     }

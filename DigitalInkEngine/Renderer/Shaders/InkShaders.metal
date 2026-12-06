@@ -5,13 +5,25 @@ struct StrokeVertexIn {
     float2 position;
     float2 uv;
     float width;
+    float pressure;
+    float altitude;
+    float azimuth;
 };
 
 struct StrokeVertexOut {
     float4 position [[position]];
     float2 uv;
     float width;
+    float pressure;
+    float altitude;
+    float azimuth;
 };
+
+static float hash21(float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
 
 vertex StrokeVertexOut ink_vertex(
     uint vertexID [[vertex_id]],
@@ -27,12 +39,25 @@ vertex StrokeVertexOut ink_vertex(
     result.position = float4(ndc, 0.0, 1.0);
     result.uv = v.uv;
     result.width = v.width;
+    result.pressure = v.pressure;
+    result.altitude = v.altitude;
+    result.azimuth = v.azimuth;
     return result;
 }
 
 fragment float4 ink_fragment(
     StrokeVertexOut in [[stage_in]],
-    constant float4 &color [[buffer(0)]]
+    constant float4 &color [[buffer(0)]],
+    constant int &mode [[buffer(1)]],
+    constant float &grain [[buffer(2)]]
 ) {
+    if (mode == 1) {
+        float noise = hash21(floor(in.position.xy * 0.55));
+        if (noise < grain) {
+            discard_fragment();
+        }
+        float shade = 0.85 + 0.15 * hash21(in.position.xy * 0.13);
+        return float4(color.rgb * shade, color.a);
+    }
     return color;
 }

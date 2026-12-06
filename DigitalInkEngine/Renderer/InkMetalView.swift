@@ -29,6 +29,7 @@ final class InkMetalView: MTKView, MTKViewDelegate {
 
         delegate = self
         colorPixelFormat = .bgra8Unorm
+        depthStencilPixelFormat = .stencil8
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         isOpaque = false
         backgroundColor = .clear
@@ -73,6 +74,10 @@ final class InkMetalView: MTKView, MTKViewDelegate {
             return
         }
 
+        descriptor.stencilAttachment.loadAction = .clear
+        descriptor.stencilAttachment.storeAction = .dontCare
+        descriptor.stencilAttachment.clearStencil = 0
+
         var metalStrokes: [MetalStroke] = []
         for stroke in completed {
             let mesh: StrokeMesh
@@ -83,14 +88,29 @@ final class InkMetalView: MTKView, MTKViewDelegate {
                 meshCache[stroke.id] = built
                 mesh = built
             }
-            metalStrokes.append(MetalStroke(mesh: mesh, color: color(for: stroke)))
+            metalStrokes.append(MetalStroke(
+                mesh: mesh,
+                color: color(for: stroke),
+                mode: mode(for: stroke),
+                grain: grain(for: stroke)
+            ))
         }
 
         if let active, let mesh = buildMesh(for: active) {
-            metalStrokes.append(MetalStroke(mesh: mesh, color: color(for: active)))
+            metalStrokes.append(MetalStroke(
+                mesh: mesh,
+                color: color(for: active),
+                mode: mode(for: active),
+                grain: grain(for: active)
+            ))
         }
         if let predicted, let mesh = buildMesh(for: predicted) {
-            metalStrokes.append(MetalStroke(mesh: mesh, color: color(for: predicted)))
+            metalStrokes.append(MetalStroke(
+                mesh: mesh,
+                color: color(for: predicted),
+                mode: mode(for: predicted),
+                grain: grain(for: predicted)
+            ))
         }
 
         renderer.render(
@@ -122,5 +142,14 @@ final class InkMetalView: MTKView, MTKViewDelegate {
             stroke.color.blue,
             configuration.opacity
         )
+    }
+
+    private func mode(for stroke: InkStroke) -> Int32 {
+        let configuration = brushLibrary.configuration(for: stroke.brushID)
+        return configuration.grain > 0 ? 1 : 0
+    }
+
+    private func grain(for stroke: InkStroke) -> Float {
+        brushLibrary.configuration(for: stroke.brushID).grain
     }
 }
