@@ -31,7 +31,7 @@ delivery: push-merge
 | 3 | P2 笔刷引擎 | done | 1dd1b1e | 5 种笔刷用户确认可区分；压力/速度/倾斜测试通过；笔刷/宽度持久化（Preferences 证据）；帧 p95 8.34ms；Pencil 颗粒留阶段 6 |
 | 4A | P3-A1 几何核心 | done | d8d126c | 54 个测试通过；增量=全量；圆角 cap/join、退化/急转弯、并发 snapshot；10k 点构建 17.4ms（模拟器） |
 | 4B | P3-A2 缓冲、基准与后台 finalize | done | 541ffd5 | BufferLayout/GeometryGolden 通过；10k 真机 25.76ms；BackgroundMeshFinalizer 完成/取消/最新代次测试通过 |
-| 5 | P3-B1 Metal 基础管线 | done | 待填 | Metal 默认开启；用户确认正常；Metal/CG 包围盒误差 ≤2px；FPS 118.6、p95 8.34ms；高亮笔重叠条纹留阶段 6 |
+| 5 | P3-B1 Metal 基础管线 | done | db03da4 | Metal 默认开启；用户确认正常；Metal/CG 包围盒误差 ≤2px；FPS 118.6、p95 8.34ms；高亮笔重叠条纹留阶段 6 |
 | 6 | P3-B2 GPU 笔刷基础 | in_progress | — | — |
 | 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | pending | — | — |
 | 8 | P3-B4 分块缓存基础 | pending | — | — |
