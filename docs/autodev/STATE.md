@@ -28,7 +28,7 @@ delivery: push-merge
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | done | 6b3b981 | HUD 120Hz（p95 8.34ms）；录制 17 笔/1,208 点/7.44s，回放使用原始点（偏差 0）；PencilKit 页可书写；用户确认完成 |
 | 2A | P1 滤波与曲线拟合 | done | 5dcb99d | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
 | 2B | P1 预测、回归与调参 | done | 3190c78 | 预测层无闪烁/拖尾；Tune 面板可用；录制 25 笔/1,471 点/13.39s，无预测点残留、无重叠；golden 测试通过；帧 p95 8.34ms |
-| 3 | P2 笔刷引擎 | done | 待填 | 5 种笔刷用户确认可区分；压力/速度/倾斜测试通过；笔刷/宽度持久化（Preferences 证据）；帧 p95 8.34ms；Pencil 颗粒留阶段 6 |
+| 3 | P2 笔刷引擎 | done | 1dd1b1e | 5 种笔刷用户确认可区分；压力/速度/倾斜测试通过；笔刷/宽度持久化（Preferences 证据）；帧 p95 8.34ms；Pencil 颗粒留阶段 6 |
 | 4A | P3-A1 几何核心 | in_progress | — | — |
 | 4B | P3-A2 缓冲、基准与后台 finalize | pending | — | — |
 | 5 | P3-B1 Metal 基础管线 | pending | — | — |
