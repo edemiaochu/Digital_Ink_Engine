@@ -9,6 +9,7 @@ final class CanvasViewController: UIViewController {
     private let benchmarksButton = UIButton(type: .system)
     private let filterButton = UIButton(type: .system)
     private let tuneButton = UIButton(type: .system)
+    private let brushButton = UIButton(type: .system)
     private let snapshotButton = UIButton(type: .system)
     private var hudTimer: Timer?
 
@@ -25,9 +26,10 @@ final class CanvasViewController: UIViewController {
         configureButton(benchmarksButton, title: "Benchmarks", identifier: "benchmarksButton", action: #selector(showBenchmarks))
         configureButton(filterButton, title: "Filter On", identifier: "filterButton", action: #selector(toggleFilter))
         configureButton(tuneButton, title: "Tune", identifier: "filterSettingsButton", action: #selector(showFilterSettings))
+        configureButton(brushButton, title: "Brush", identifier: "brushButton", action: #selector(showBrushPicker))
         configureButton(snapshotButton, title: "Snapshot", identifier: "snapshotButton", action: #selector(saveSnapshot))
 
-        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, filterButton, tuneButton, benchmarksButton])
+        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, brushButton, filterButton, tuneButton, benchmarksButton])
         toolbar.axis = .horizontal
         toolbar.spacing = 6
         toolbar.translatesAutoresizingMaskIntoConstraints = false
@@ -125,6 +127,13 @@ final class CanvasViewController: UIViewController {
 
     @objc private func showFilterSettings() {
         let controller = FilterSettingsViewController(canvasView: canvasView)
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.modalPresentationStyle = .formSheet
+        present(navigation, animated: true)
+    }
+
+    @objc private func showBrushPicker() {
+        let controller = BrushPickerViewController(canvasView: canvasView)
         let navigation = UINavigationController(rootViewController: controller)
         navigation.modalPresentationStyle = .formSheet
         present(navigation, animated: true)

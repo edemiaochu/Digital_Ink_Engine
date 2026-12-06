@@ -97,6 +97,120 @@ public enum InkCGRenderer {
         context.restoreGState()
     }
 
+    public static func draw(
+        strokes: [InkStroke],
+        activeStroke: InkStroke?,
+        brushLibrary: BrushLibrary,
+        in context: CGContext,
+        transform: PageTransform
+    ) {
+        context.saveGState()
+        for stroke in strokes {
+            drawBrush(stroke: stroke, brushLibrary: brushLibrary, in: context, transform: transform)
+        }
+        if let activeStroke {
+            drawBrush(stroke: activeStroke, brushLibrary: brushLibrary, in: context, transform: transform)
+        }
+        context.restoreGState()
+    }
+
+    private static func drawBrush(
+        stroke: InkStroke,
+        brushLibrary: BrushLibrary,
+        in context: CGContext,
+        transform: PageTransform
+    ) {
+        let configuration = brushLibrary.configuration(for: stroke.brushID)
+        let samples = BrushEngine.samples(for: stroke, configuration: configuration)
+        guard let first = samples.first else { return }
+
+        let path = makeBrushPath(samples: samples, transform: transform)
+        let color = stroke.color.uiColor.withAlphaComponent(CGFloat(min(1, max(0, first.alpha))))
+        context.setFillColor(color.cgColor)
+        context.addPath(path)
+        context.fillPath()
+    }
+
+    public static func makeBrushPath(samples: [BrushSample], transform: PageTransform) -> CGPath {
+        let path = CGMutablePath()
+        guard !samples.isEmpty else { return path }
+
+        let points = samples.map { sample -> (position: CGPoint, width: CGFloat) in
+            let view = transform.viewPoint(fromPage: sample.position)
+            return (
+                CGPoint(x: CGFloat(view.x), y: CGFloat(view.y)),
+                CGFloat(sample.width * transform.scale)
+            )
+        }
+
+        if points.count == 1 {
+            let radius = points[0].width / 2
+            path.addEllipse(in: CGRect(
+                x: points[0].position.x - radius,
+                y: points[0].position.y - radius,
+                width: radius * 2,
+                height: radius * 2
+            ))
+            return path
+        }
+
+        var left: [CGPoint] = []
+        var right: [CGPoint] = []
+        left.reserveCapacity(points.count)
+        right.reserveCapacity(points.count)
+
+        for index in points.indices {
+            let previous = points[max(0, index - 1)].position
+            let next = points[min(points.count - 1, index + 1)].position
+            var tangent = CGPoint(x: next.x - previous.x, y: next.y - previous.y)
+            let length = (tangent.x * tangent.x + tangent.y * tangent.y).squareRoot()
+            if length < 0.0001 {
+                tangent = CGPoint(x: 1, y: 0)
+            } else {
+                tangent = CGPoint(x: tangent.x / length, y: tangent.y / length)
+            }
+            let normal = CGPoint(x: -tangent.y, y: tangent.x)
+            let half = points[index].width / 2
+            left.append(CGPoint(
+                x: points[index].position.x + normal.x * half,
+                y: points[index].position.y + normal.y * half
+            ))
+            right.append(CGPoint(
+                x: points[index].position.x - normal.x * half,
+                y: points[index].position.y - normal.y * half
+            ))
+        }
+
+        path.move(to: left[0])
+        for point in left.dropFirst() {
+            path.addLine(to: point)
+        }
+        appendCircle(to: path, center: points[points.count - 1].position, radius: points[points.count - 1].width / 2)
+        for point in right.reversed() {
+            path.addLine(to: point)
+        }
+        appendCircle(to: path, center: points[0].position, radius: points[0].width / 2)
+        path.closeSubpath()
+
+        // Round joins: fill the union of discs at each sample so sharp turns
+        // do not leave gaps.
+        for point in points {
+            appendCircle(to: path, center: point.position, radius: point.width / 2)
+        }
+
+        return path
+    }
+
+    private static func appendCircle(to path: CGMutablePath, center: CGPoint, radius: CGFloat) {
+        guard radius > 0.01 else { return }
+        path.addEllipse(in: CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        ))
+    }
+
     private static func draw(stroke: InkStroke, in context: CGContext, transform: PageTransform) {
         guard !stroke.points.isEmpty else { return }
 

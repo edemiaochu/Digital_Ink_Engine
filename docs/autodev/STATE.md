@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 3
+current_stage: 4A
 delivery: push-merge
 ---
 
@@ -28,8 +28,8 @@ delivery: push-merge
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | done | 6b3b981 | HUD 120Hz（p95 8.34ms）；录制 17 笔/1,208 点/7.44s，回放使用原始点（偏差 0）；PencilKit 页可书写；用户确认完成 |
 | 2A | P1 滤波与曲线拟合 | done | 5dcb99d | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
 | 2B | P1 预测、回归与调参 | done | 3190c78 | 预测层无闪烁/拖尾；Tune 面板可用；录制 25 笔/1,471 点/13.39s，无预测点残留、无重叠；golden 测试通过；帧 p95 8.34ms |
-| 3 | P2 笔刷引擎 | in_progress | — | — |
-| 4A | P3-A1 几何核心 | pending | — | — |
+| 3 | P2 笔刷引擎 | done | 待填 | 5 种笔刷用户确认可区分；压力/速度/倾斜测试通过；笔刷/宽度持久化（Preferences 证据）；帧 p95 8.34ms；Pencil 颗粒留阶段 6 |
+| 4A | P3-A1 几何核心 | in_progress | — | — |
 | 4B | P3-A2 缓冲、基准与后台 finalize | pending | — | — |
 | 5 | P3-B1 Metal 基础管线 | pending | — | — |
 | 6 | P3-B2 GPU 笔刷基础 | pending | — | — |
@@ -68,6 +68,9 @@ delivery: push-merge
 | 2026-12-06 | 2B | 预测层使用独立 CAShapeLayer，所有 path 更新禁用隐式动画 | 修复预测段被 Core Animation 平滑变形导致的拖尾 |
 | 2026-12-06 | 2B | 抬笔后延迟到下一帧再清活动层 | 避免完成笔迹缓存尚未显示时出现一帧空白闪烁 |
 | 2026-12-06 | 2B | 预测点只进入 PredictionBuffer，不写入 activeStroke/轨迹 | 预测数据不可持久化 |
+| 2026-12-06 | 3 | `InkStroke.width` 表示 baseWidth × 用户倍数；BrushEngine 用 stroke.width/baseWidth 缩放 | 兼容已有轨迹与用户宽度设置 |
+| 2026-12-06 | 3 | 压力统一归一化为 `touch.force / maximumPossibleForce` | 笔刷曲线以 0–1 压力为输入 |
+| 2026-12-06 | 3 | Pencil 颗粒纹理延后到阶段 6 | CG 阶段先保证 5 笔刷宽度/透明度/压力差异，GPU 阶段实现纹理 |
 
 ## 阻塞
 
@@ -82,6 +85,7 @@ delivery: push-merge
 - 笔画结束时的完成笔迹缓存合成偶发 ~45 ms 帧；阶段 3 分块缓存/Metal 解决。
 - 阶段 2A 单次事件 max 28.8 ms，位于笔画结束缓存合成路径；阶段 2B 仍偶发 24–46 ms，阶段 3 优化。
 - 阶段 2B：拖尾/闪烁已修复，用户确认。
+- 阶段 3：Pencil 颗粒纹理留到阶段 6；当前用透明度/压力区分。
 
 ## 恢复说明
 

@@ -115,3 +115,11 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 诊断：FPS 114.8；帧 p95 8.34 ms；max 46.24 ms；事件 p95 1.02 ms；单次事件 max 24.20 ms（笔画结束缓存合成）；采样缺口 0。
 - Tune 面板：minCutoff / beta / Catmull-Rom / Predicted tail 与 Reset 用户确认可用。
 - 已知限制：笔画结束的整页缓存合成仍有偶发 ~24–46 ms 帧，阶段 3 用分块缓存/Metal 解决。
+
+## 阶段 3 真机验收（2026-12-06）
+
+- 五种预设（Ballpoint / Pen / Pencil / Highlighter / Brush）用户确认均可区分。
+- 笔刷设置持久化：设备 Preferences 中 `ink.selectedBrushID = ballpoint`、`ink.brushWidthScale = 1.24`，重启后由 CanvasView 读取。
+- 诊断：FPS 119.95；帧 p95 8.34 ms；最近 180 帧 max 8.34 ms；事件 p95 2.36 ms；采样率 240/s；采样缺口 0。
+- Pencil 颗粒纹理未在 CG 阶段实现，按计划留到阶段 6 的 GPU 笔刷；当前用低透明度 + 压力响应区分。
+- BrushEngine 宽度语义：`InkStroke.width = configuration.baseWidth × 用户宽度倍数`；`BrushEngine` 以 `stroke.width/baseWidth` 作为缩放。

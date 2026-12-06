@@ -77,10 +77,39 @@ final class CanvasView: UIView {
 
     private lazy var smoothingPipeline = makeSmoothingPipeline()
 
+    private let brushLibrary = BrushLibrary.standard
+    private var selectedBrushID: String = {
+        UserDefaults.standard.string(forKey: "ink.selectedBrushID") ?? "pen"
+    }()
+    private var brushWidthScale: Float = {
+        if let value = UserDefaults.standard.object(forKey: "ink.brushWidthScale") as? NSNumber {
+            return value.floatValue
+        }
+        return 1
+    }()
+    private var inkColor: InkColor = {
+        let defaults = UserDefaults.standard
+        guard let red = defaults.object(forKey: "ink.brushRed") as? NSNumber,
+              let green = defaults.object(forKey: "ink.brushGreen") as? NSNumber,
+              let blue = defaults.object(forKey: "ink.brushBlue") as? NSNumber else {
+            return .black
+        }
+        return InkColor(
+            red: red.floatValue,
+            green: green.floatValue,
+            blue: blue.floatValue,
+            alpha: 1
+        )
+    }()
+
     var isCurrentlyRecording: Bool { isRecording }
     var isSmoothingEnabled: Bool { smoothingEnabled }
     var isFittingEnabled: Bool { fittingEnabled }
     var isPredictionEnabled: Bool { predictionEnabled }
+    var currentBrushID: String { selectedBrushID }
+    var currentBrushColor: InkColor { inkColor }
+    var currentBrushWidthScale: Float { brushWidthScale }
+    var availableBrushes: [BrushConfiguration] { brushLibrary.presets }
     var filterSettings: (minCutoff: Double, beta: Double) {
         (filterMinCutoff, filterBeta)
     }
@@ -177,7 +206,7 @@ final class CanvasView: UIView {
         let points = consume(touch: touch, event: event)
         guard let first = points.first else { return }
 
-        var stroke = InkStroke()
+        var stroke = makeStrokeMetadata()
         stroke.append(makeInkPoint(from: first))
         for point in points.dropFirst() {
             stroke.append(makeInkPoint(from: point))
@@ -194,7 +223,7 @@ final class CanvasView: UIView {
         guard !points.isEmpty else { return }
 
         if activeStroke == nil {
-            activeStroke = InkStroke()
+            activeStroke = makeStrokeMetadata()
         }
         for point in points {
             activeStroke?.append(makeInkPoint(from: point))
@@ -272,6 +301,7 @@ final class CanvasView: UIView {
             InkCGRenderer.draw(
                 strokes: [],
                 activeStroke: activeStroke.map { displayStroke(for: $0) },
+                brushLibrary: brushLibrary,
                 in: context.cgContext,
                 transform: pageTransform
             )
@@ -338,7 +368,7 @@ final class CanvasView: UIView {
         return InkInputPoint(
             position: page,
             timestamp: touch.timestamp,
-            force: Float(touch.force),
+            force: Float(touch.force / max(touch.maximumPossibleForce, 0.0001)),
             altitudeAngle: Float(touch.altitudeAngle),
             azimuthAngle: Float(touch.azimuthAngle(in: self)),
             estimatedProperties: touch.estimatedProperties,
@@ -443,18 +473,13 @@ final class CanvasView: UIView {
         predictedStroke.points.append(contentsOf: predictionBuffer.predictedPoints)
 
         let display = displayStroke(for: predictedStroke)
-        let rendered = InkCGRenderer.makeStrokePath(for: display, transform: pageTransform)
+        let configuration = brushLibrary.configuration(for: display.brushID)
+        let samples = BrushEngine.samples(for: display, configuration: configuration)
+        let path = InkCGRenderer.makeBrushPath(samples: samples, transform: pageTransform)
         withDisabledLayerActions {
-            predictedLayer.path = rendered.path
-            predictedLayer.lineWidth = CGFloat(display.width * pageTransform.scale)
-
-            if rendered.isDot {
-                predictedLayer.fillColor = display.color.uiColor.cgColor
-                predictedLayer.strokeColor = UIColor.clear.cgColor
-            } else {
-                predictedLayer.fillColor = nil
-                predictedLayer.strokeColor = display.color.uiColor.cgColor
-            }
+            predictedLayer.path = path
+            predictedLayer.fillColor = display.color.uiColor.withAlphaComponent(CGFloat(configuration.opacity)).cgColor
+            predictedLayer.strokeColor = nil
         }
     }
 
@@ -481,18 +506,13 @@ final class CanvasView: UIView {
         }
 
         let stroke = displayStroke(for: rawStroke)
-        let rendered = InkCGRenderer.makeStrokePath(for: stroke, transform: pageTransform)
+        let configuration = brushLibrary.configuration(for: stroke.brushID)
+        let samples = BrushEngine.samples(for: stroke, configuration: configuration)
+        let path = InkCGRenderer.makeBrushPath(samples: samples, transform: pageTransform)
         withDisabledLayerActions {
-            activeLayer.path = rendered.path
-            activeLayer.lineWidth = CGFloat(stroke.width * pageTransform.scale)
-
-            if rendered.isDot {
-                activeLayer.fillColor = stroke.color.uiColor.cgColor
-                activeLayer.strokeColor = UIColor.clear.cgColor
-            } else {
-                activeLayer.fillColor = nil
-                activeLayer.strokeColor = stroke.color.uiColor.cgColor
-            }
+            activeLayer.path = path
+            activeLayer.fillColor = stroke.color.uiColor.withAlphaComponent(CGFloat(configuration.opacity)).cgColor
+            activeLayer.strokeColor = nil
         }
     }
 
@@ -508,6 +528,7 @@ final class CanvasView: UIView {
             InkCGRenderer.draw(
                 strokes: [display],
                 activeStroke: nil,
+                brushLibrary: brushLibrary,
                 in: context.cgContext,
                 transform: pageTransform
             )
@@ -526,6 +547,7 @@ final class CanvasView: UIView {
             InkCGRenderer.draw(
                 strokes: displayStrokes,
                 activeStroke: displayActive,
+                brushLibrary: brushLibrary,
                 in: context.cgContext,
                 transform: pageTransform
             )
@@ -765,6 +787,40 @@ final class CanvasView: UIView {
         updateActiveLayer()
         setNeedsDisplay()
         writeDiagnostics(force: true)
+    }
+
+    func selectBrush(id: String) {
+        guard brushLibrary.presets.contains(where: { $0.id == id }) else { return }
+        selectedBrushID = id
+        UserDefaults.standard.set(id, forKey: "ink.selectedBrushID")
+        clearPrediction()
+        updateActiveLayer()
+    }
+
+    func setBrushColor(_ color: InkColor) {
+        inkColor = color
+        let defaults = UserDefaults.standard
+        defaults.set(color.red, forKey: "ink.brushRed")
+        defaults.set(color.green, forKey: "ink.brushGreen")
+        defaults.set(color.blue, forKey: "ink.brushBlue")
+        clearPrediction()
+        updateActiveLayer()
+    }
+
+    func setBrushWidthScale(_ scale: Float) {
+        brushWidthScale = min(3, max(0.25, scale))
+        UserDefaults.standard.set(brushWidthScale, forKey: "ink.brushWidthScale")
+        clearPrediction()
+        updateActiveLayer()
+    }
+
+    private func makeStrokeMetadata() -> InkStroke {
+        let configuration = brushLibrary.configuration(for: selectedBrushID)
+        return InkStroke(
+            brushID: selectedBrushID,
+            color: inkColor,
+            width: configuration.baseWidth * brushWidthScale
+        )
     }
 
     func setPredictionEnabled(_ enabled: Bool) {
