@@ -114,7 +114,7 @@ final class TileCacheTests: XCTestCase {
 
         let queue = try XCTUnwrap(device.makeCommandQueue())
         let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
-        cache.render(commandBuffer: commandBuffer, descriptor: pass)
+        cache.render(commandBuffer: commandBuffer, descriptor: pass, transform: PageTransform())
 
         let bytesPerRow = width * 4
         let readback = try XCTUnwrap(device.makeBuffer(length: bytesPerRow * height, options: .storageModeShared))

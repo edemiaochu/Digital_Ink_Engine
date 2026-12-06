@@ -7,11 +7,19 @@ final class InkMetalView: MTKView, MTKViewDelegate {
     private let renderer: InkMetalRenderer
     private let commandQueue: MTLCommandQueue
     private let tileCache: InkTileCache
+    private let activeVertexBuffer: InkDynamicBuffer
+    private let activeIndexBuffer: InkDynamicBuffer
+    private let predictedVertexBuffer: InkDynamicBuffer
+    private let predictedIndexBuffer: InkDynamicBuffer
 
     private var completed: [InkStroke] = []
     private var active: InkStroke?
     private var predicted: InkStroke?
+    var pageTransform = PageTransform()
     private var pageSize: SIMD2<Float> = .zero
+    private var lastActiveMesh: StrokeMesh?
+    private var lastActiveStrokeID: UUID?
+    private var lastPredictedMesh: StrokeMesh?
 
     init?(frame: CGRect, brushLibrary: BrushLibrary) {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -29,6 +37,10 @@ final class InkMetalView: MTKView, MTKViewDelegate {
             renderer: renderer,
             brushLibrary: brushLibrary
         )
+        self.activeVertexBuffer = InkDynamicBuffer(device: device)
+        self.activeIndexBuffer = InkDynamicBuffer(device: device)
+        self.predictedVertexBuffer = InkDynamicBuffer(device: device)
+        self.predictedIndexBuffer = InkDynamicBuffer(device: device)
 
         super.init(frame: frame, device: device)
 
@@ -61,6 +73,9 @@ final class InkMetalView: MTKView, MTKViewDelegate {
 
     func invalidateCache() {
         tileCache.invalidate()
+        lastActiveMesh = nil
+        lastPredictedMesh = nil
+        lastActiveStrokeID = nil
         setNeedsDisplay()
     }
 
@@ -83,34 +98,64 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         descriptor.stencilAttachment.storeAction = .dontCare
         descriptor.stencilAttachment.clearStencil = 0
 
-        tileCache.render(commandBuffer: commandBuffer, descriptor: descriptor)
+        tileCache.render(commandBuffer: commandBuffer, descriptor: descriptor, transform: pageTransform)
 
-        var directStrokes: [MetalStroke] = []
+        var bufferDraws: [MetalBufferDraw] = []
+
         if let active, let mesh = buildMesh(for: active) {
-            directStrokes.append(MetalStroke(
-                mesh: mesh,
-                color: color(for: active),
-                mode: mode(for: active),
-                grain: grain(for: active)
-            ))
-        }
-        if let predicted, let mesh = buildMesh(for: predicted) {
-            directStrokes.append(MetalStroke(
-                mesh: mesh,
-                color: color(for: predicted),
-                mode: mode(for: predicted),
-                grain: grain(for: predicted)
-            ))
+            if lastActiveStrokeID != active.id {
+                lastActiveMesh = nil
+                lastActiveStrokeID = active.id
+            }
+            uploadVertices(mesh.vertices, from: lastActiveMesh, to: activeVertexBuffer)
+            uploadIndices(mesh.indices, from: lastActiveMesh, to: activeIndexBuffer)
+            lastActiveMesh = mesh
+
+            if let vertexBuffer = activeVertexBuffer.buffer,
+               let indexBuffer = activeIndexBuffer.buffer {
+                bufferDraws.append(MetalBufferDraw(
+                    vertexBuffer: vertexBuffer,
+                    indexBuffer: indexBuffer,
+                    indexCount: mesh.indices.count,
+                    color: color(for: active),
+                    mode: mode(for: active),
+                    grain: grain(for: active)
+                ))
+            }
+        } else {
+            lastActiveMesh = nil
+            lastActiveStrokeID = nil
         }
 
-        if !directStrokes.isEmpty {
+        if let predicted, let mesh = buildMesh(for: predicted) {
+            uploadVertices(mesh.vertices, from: lastPredictedMesh, to: predictedVertexBuffer)
+            uploadIndices(mesh.indices, from: lastPredictedMesh, to: predictedIndexBuffer)
+            lastPredictedMesh = mesh
+
+            if let vertexBuffer = predictedVertexBuffer.buffer,
+               let indexBuffer = predictedIndexBuffer.buffer {
+                bufferDraws.append(MetalBufferDraw(
+                    vertexBuffer: vertexBuffer,
+                    indexBuffer: indexBuffer,
+                    indexCount: mesh.indices.count,
+                    color: color(for: predicted),
+                    mode: mode(for: predicted),
+                    grain: grain(for: predicted)
+                ))
+            }
+        } else {
+            lastPredictedMesh = nil
+        }
+
+        if !bufferDraws.isEmpty {
             descriptor.colorAttachments[0].loadAction = .load
             descriptor.stencilAttachment.loadAction = .clear
             descriptor.stencilAttachment.storeAction = .dontCare
             descriptor.stencilAttachment.clearStencil = 0
-            renderer.render(
-                strokes: directStrokes,
+            renderer.renderBufferDraws(
+                bufferDraws,
                 pageSize: pageSize,
+                pageTransform: pageTransform,
                 descriptor: descriptor,
                 commandBuffer: commandBuffer
             )
@@ -129,6 +174,42 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         let samples = BrushEngine.samples(for: stroke, configuration: configuration)
         guard !samples.isEmpty else { return nil }
         return StrokeMeshBuilder.build(samples: samples)
+    }
+
+    private func uploadVertices(
+        _ vertices: [StrokeVertex],
+        from previous: StrokeMesh?,
+        to buffer: InkDynamicBuffer
+    ) {
+        let offset = MeshDiff.firstVertexDifference(previous?.vertices ?? [], vertices)
+        guard offset < vertices.count else { return }
+        let stride = MemoryLayout<StrokeVertex>.stride
+        vertices.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            buffer.upload(
+                base.advanced(by: offset * stride),
+                length: bytes.count - offset * stride,
+                at: offset * stride
+            )
+        }
+    }
+
+    private func uploadIndices(
+        _ indices: [UInt32],
+        from previous: StrokeMesh?,
+        to buffer: InkDynamicBuffer
+    ) {
+        let offset = MeshDiff.firstIndexDifference(previous?.indices ?? [], indices)
+        guard offset < indices.count else { return }
+        let stride = MemoryLayout<UInt32>.size
+        indices.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            buffer.upload(
+                base.advanced(by: offset * stride),
+                length: bytes.count - offset * stride,
+                at: offset * stride
+            )
+        }
     }
 
     private func color(for stroke: InkStroke) -> SIMD4<Float> {

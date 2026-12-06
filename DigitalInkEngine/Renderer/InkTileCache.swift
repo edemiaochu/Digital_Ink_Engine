@@ -97,7 +97,11 @@ final class InkTileCache {
     var tileRects: [CGRect] { tiles.values.map(\.displayRect) }
     var lastRebuiltTileCount: Int { lastRebuiltTileKeys.count }
 
-    func render(commandBuffer: MTLCommandBuffer, descriptor: MTLRenderPassDescriptor) {
+    func render(
+        commandBuffer: MTLCommandBuffer,
+        descriptor: MTLRenderPassDescriptor,
+        transform: PageTransform
+    ) {
         guard pageSize.width > 0, pageSize.height > 0 else { return }
         if needsFullRebuild || !dirtyTiles.isEmpty {
             rebuild(commandBuffer: commandBuffer)
@@ -109,6 +113,7 @@ final class InkTileCache {
         renderer.renderTiles(
             tiles: tileDraws,
             pageSize: SIMD2<Float>(Float(pageSize.width), Float(pageSize.height)),
+            pageTransform: transform,
             descriptor: descriptor,
             commandBuffer: commandBuffer
         )

@@ -29,10 +29,13 @@ vertex StrokeVertexOut ink_vertex(
     uint vertexID [[vertex_id]],
     device const StrokeVertexIn *vertices [[buffer(0)]],
     constant float2 &pageSize [[buffer(1)]],
-    constant float2 &pageOrigin [[buffer(2)]]
+    constant float2 &pageOrigin [[buffer(2)]],
+    constant float2 &pageScale [[buffer(3)]],
+    constant float2 &pageTranslation [[buffer(4)]]
 ) {
     StrokeVertexIn v = vertices[vertexID];
-    float2 local = (v.position - pageOrigin) / pageSize;
+    float2 viewPosition = v.position * pageScale + pageTranslation;
+    float2 local = (viewPosition - pageOrigin) / pageSize;
     float2 ndc = float2(local.x * 2.0 - 1.0, 1.0 - local.y * 2.0);
     StrokeVertexOut result;
     result.position = float4(ndc, 0.0, 1.0);

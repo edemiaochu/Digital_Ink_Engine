@@ -2,9 +2,10 @@ import UIKit
 import InkCore
 import simd
 
-final class CanvasView: UIView {
+final class CanvasView: UIView, UIGestureRecognizerDelegate {
     private let pipeline = InkInputPipeline()
-    private let pageTransform = PageTransform()
+    private var viewport = Viewport()
+    private var pageTransform: PageTransform { viewport.transform }
 
     private var completedStrokes: [InkStroke] = []
     private var activeStroke: InkStroke?
@@ -157,6 +158,14 @@ final class CanvasView: UIView {
         activeLayer.isHidden = useMetal
         predictedLayer.isHidden = useMetal
 
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.minimumNumberOfTouches = 2
+        pinch.delegate = self
+        pan.delegate = self
+        addGestureRecognizer(pinch)
+        addGestureRecognizer(pan)
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleEnterBackground),
@@ -196,20 +205,43 @@ final class CanvasView: UIView {
             completedImage = nil
             setNeedsDisplay()
         }
+        viewport.clamp(pageSize: bounds.size, viewSize: bounds.size)
+        metalView?.pageTransform = pageTransform
         updateActiveLayer()
     }
 
     override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
         if gridImage == nil {
             gridImage = makeGridImage()
         }
-        gridImage?.draw(at: bounds.origin)
+        context.saveGState()
+        context.translateBy(
+            x: CGFloat(pageTransform.translation.x),
+            y: CGFloat(pageTransform.translation.y)
+        )
+        context.scaleBy(
+            x: CGFloat(pageTransform.scale),
+            y: CGFloat(pageTransform.scale)
+        )
+        gridImage?.draw(at: .zero)
+        context.restoreGState()
 
         if !useMetal {
             if completedImage == nil {
                 completedImage = makeCompletedImage(adding: nil)
             }
-            completedImage?.draw(at: bounds.origin)
+            context.saveGState()
+            context.translateBy(
+                x: CGFloat(pageTransform.translation.x),
+                y: CGFloat(pageTransform.translation.y)
+            )
+            context.scaleBy(
+                x: CGFloat(pageTransform.scale),
+                y: CGFloat(pageTransform.scale)
+            )
+            completedImage?.draw(at: .zero)
+            context.restoreGState()
         }
     }
 
@@ -298,6 +330,44 @@ final class CanvasView: UIView {
         saveSnapshot()
     }
 
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        let anchor = gesture.location(in: self)
+        viewport.zoom(
+            by: Float(gesture.scale),
+            around: SIMD2<Float>(Float(anchor.x), Float(anchor.y)),
+            pageSize: bounds.size,
+            viewSize: bounds.size
+        )
+        gesture.scale = 1
+        applyViewportChange()
+    }
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        let delta = gesture.translation(in: self)
+        viewport.pan(
+            by: SIMD2<Float>(Float(delta.x), Float(delta.y)),
+            pageSize: bounds.size,
+            viewSize: bounds.size
+        )
+        gesture.setTranslation(.zero, in: self)
+        applyViewportChange()
+    }
+
+    private func applyViewportChange() {
+        completedImage = nil
+        metalView?.pageTransform = pageTransform
+        updateActiveLayer()
+        updateMetalIfNeeded()
+        setNeedsDisplay()
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
     @discardableResult
     func saveSnapshot() -> URL? {
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
@@ -311,7 +381,17 @@ final class CanvasView: UIView {
 
         let image = renderer.image { context in
             if let gridImage {
-                gridImage.draw(at: bounds.origin)
+                context.cgContext.saveGState()
+                context.cgContext.translateBy(
+                    x: CGFloat(pageTransform.translation.x),
+                    y: CGFloat(pageTransform.translation.y)
+                )
+                context.cgContext.scaleBy(
+                    x: CGFloat(pageTransform.scale),
+                    y: CGFloat(pageTransform.scale)
+                )
+                gridImage.draw(at: .zero)
+                context.cgContext.restoreGState()
             } else {
                 UIColor.white.setFill()
                 context.fill(bounds)
@@ -836,6 +916,7 @@ final class CanvasView: UIView {
             color: rawStroke.color,
             width: rawStroke.width
         )
+        stroke.id = rawStroke.id
         stroke.append(lastCommitted)
         stroke.points.append(contentsOf: predictionBuffer.predictedPoints)
         return displayStroke(for: stroke)

@@ -153,3 +153,10 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - Guard band：tile 渲染区域外扩 1 pt，合成时按 UV 内缩到显示区域，减少边界 AA 接缝。
 - `TileCacheTests` 追加笔迹后墨迹面积增加、重建 tile 数 <9、删除后只重建对应 tile、重建耗时 <200 ms（模拟器阈值）。
 - 用户真机确认可继续（未报告接缝/荧光笔重复混合/追加卡顿）。
+
+## 阶段 10 增量缓冲与画布视口（2026-12-06）
+
+- 视口：双指 pinch/pan，0.25x–8x；`Viewport` 保持缩放锚点、限制平移范围；输入映射、CG 活动笔迹、Metal tile 合成与直绘活动笔迹都使用同一 `PageTransform`。
+- 动态 buffer：活动/预测笔迹各用独立 `InkDynamicBuffer`；`MeshDiff` 找到首个变化顶点/索引，只上传后缀；容量按需增长。
+- 测试：`ViewportTests`（锚点、缩放范围、平移边界、输入往返）、`DynamicBufferTests`（容量增长/内容保留、偏移上传、mesh diff）、`TileCacheTests` 仍通过。
+- 用户真机确认可继续（未报告错位/卡顿）。

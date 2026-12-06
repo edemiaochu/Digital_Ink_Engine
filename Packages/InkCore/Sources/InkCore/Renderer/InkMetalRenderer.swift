@@ -22,6 +22,31 @@ public struct MetalStroke {
     }
 }
 
+public struct MetalBufferDraw {
+    public var vertexBuffer: MTLBuffer
+    public var indexBuffer: MTLBuffer
+    public var indexCount: Int
+    public var color: SIMD4<Float>
+    public var mode: Int32
+    public var grain: Float
+
+    public init(
+        vertexBuffer: MTLBuffer,
+        indexBuffer: MTLBuffer,
+        indexCount: Int,
+        color: SIMD4<Float>,
+        mode: Int32,
+        grain: Float
+    ) {
+        self.vertexBuffer = vertexBuffer
+        self.indexBuffer = indexBuffer
+        self.indexCount = indexCount
+        self.color = color
+        self.mode = mode
+        self.grain = grain
+    }
+}
+
 public enum InkMetalRendererError: Error {
     case missingFunctions
     case pipeline(Error)
@@ -123,6 +148,7 @@ public final class InkMetalRenderer {
         strokes: [MetalStroke],
         pageSize: SIMD2<Float>,
         pageOrigin: SIMD2<Float> = .zero,
+        pageTransform: PageTransform = PageTransform(),
         descriptor: MTLRenderPassDescriptor,
         commandBuffer: MTLCommandBuffer
     ) {
@@ -154,6 +180,8 @@ public final class InkMetalRenderer {
 
             var page = pageSize
             var origin = pageOrigin
+            var scale = SIMD2<Float>(pageTransform.scale, pageTransform.scale)
+            var translation = pageTransform.translation
             var color = stroke.color
             var mode = stroke.mode
             var grain = stroke.grain
@@ -162,6 +190,8 @@ public final class InkMetalRenderer {
             encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
             encoder.setVertexBytes(&page, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
             encoder.setVertexBytes(&origin, length: MemoryLayout<SIMD2<Float>>.size, index: 2)
+            encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.size, index: 3)
+            encoder.setVertexBytes(&translation, length: MemoryLayout<SIMD2<Float>>.size, index: 4)
             encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.size, index: 0)
             encoder.setFragmentBytes(&mode, length: MemoryLayout<Int32>.size, index: 1)
             encoder.setFragmentBytes(&grain, length: MemoryLayout<Float>.size, index: 2)
@@ -179,13 +209,63 @@ public final class InkMetalRenderer {
         encoder.endEncoding()
     }
 
-    public func renderTiles(
-        tiles: [(texture: MTLTexture, rect: CGRect, uvRect: CGRect)],
+    public func renderBufferDraws(
+        _ draws: [MetalBufferDraw],
         pageSize: SIMD2<Float>,
+        pageTransform: PageTransform,
         descriptor: MTLRenderPassDescriptor,
         commandBuffer: MTLCommandBuffer
     ) {
-        guard pageSize.x > 0, pageSize.y > 0 else { return }
+        guard !draws.isEmpty,
+              pageSize.x > 0, pageSize.y > 0,
+              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            return
+        }
+
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(stencilState)
+
+        var page = pageSize
+        var origin = SIMD2<Float>(0, 0)
+        var scale = SIMD2<Float>(pageTransform.scale, pageTransform.scale)
+        var translation = pageTransform.translation
+        var reference: UInt32 = 1
+
+        for draw in draws where draw.indexCount > 0 {
+            var color = draw.color
+            var mode = draw.mode
+            var grain = draw.grain
+
+            encoder.setStencilReferenceValue(reference)
+            encoder.setVertexBuffer(draw.vertexBuffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&page, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
+            encoder.setVertexBytes(&origin, length: MemoryLayout<SIMD2<Float>>.size, index: 2)
+            encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.size, index: 3)
+            encoder.setVertexBytes(&translation, length: MemoryLayout<SIMD2<Float>>.size, index: 4)
+            encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.size, index: 0)
+            encoder.setFragmentBytes(&mode, length: MemoryLayout<Int32>.size, index: 1)
+            encoder.setFragmentBytes(&grain, length: MemoryLayout<Float>.size, index: 2)
+            encoder.drawIndexedPrimitives(
+                type: .triangle,
+                indexCount: draw.indexCount,
+                indexType: .uint32,
+                indexBuffer: draw.indexBuffer,
+                indexBufferOffset: 0
+            )
+
+            reference = reference == 255 ? 1 : reference + 1
+        }
+
+        encoder.endEncoding()
+    }
+
+    public func renderTiles(
+        tiles: [(texture: MTLTexture, rect: CGRect, uvRect: CGRect)],
+        pageSize: SIMD2<Float>,
+        pageTransform: PageTransform,
+        descriptor: MTLRenderPassDescriptor,
+        commandBuffer: MTLCommandBuffer
+    ) {        guard pageSize.x > 0, pageSize.y > 0 else { return }
 
         descriptor.colorAttachments[0].loadAction = .clear
         descriptor.colorAttachments[0].storeAction = .store
@@ -202,10 +282,15 @@ public final class InkMetalRenderer {
         encoder.setFragmentSamplerState(tileSampler, index: 0)
 
         for tile in tiles {
-            let x0 = Float(tile.rect.minX / CGFloat(pageSize.x)) * 2 - 1
-            let x1 = Float(tile.rect.maxX / CGFloat(pageSize.x)) * 2 - 1
-            let y0 = 1 - Float(tile.rect.minY / CGFloat(pageSize.y)) * 2
-            let y1 = 1 - Float(tile.rect.maxY / CGFloat(pageSize.y)) * 2
+            let viewMinX = tile.rect.minX * CGFloat(pageTransform.scale) + CGFloat(pageTransform.translation.x)
+            let viewMinY = tile.rect.minY * CGFloat(pageTransform.scale) + CGFloat(pageTransform.translation.y)
+            let viewMaxX = tile.rect.maxX * CGFloat(pageTransform.scale) + CGFloat(pageTransform.translation.x)
+            let viewMaxY = tile.rect.maxY * CGFloat(pageTransform.scale) + CGFloat(pageTransform.translation.y)
+
+            let x0 = Float(viewMinX / CGFloat(pageSize.x)) * 2 - 1
+            let x1 = Float(viewMaxX / CGFloat(pageSize.x)) * 2 - 1
+            let y0 = 1 - Float(viewMinY / CGFloat(pageSize.y)) * 2
+            let y1 = 1 - Float(viewMaxY / CGFloat(pageSize.y)) * 2
 
             let u0 = Float(tile.uvRect.minX)
             let u1 = Float(tile.uvRect.maxX)
