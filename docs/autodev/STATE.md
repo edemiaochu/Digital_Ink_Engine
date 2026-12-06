@@ -32,8 +32,8 @@ delivery: push-merge
 | 4A | P3-A1 几何核心 | done | d8d126c | 54 个测试通过；增量=全量；圆角 cap/join、退化/急转弯、并发 snapshot；10k 点构建 17.4ms（模拟器） |
 | 4B | P3-A2 缓冲、基准与后台 finalize | done | 541ffd5 | BufferLayout/GeometryGolden 通过；10k 真机 25.76ms；BackgroundMeshFinalizer 完成/取消/最新代次测试通过 |
 | 5 | P3-B1 Metal 基础管线 | done | db03da4 | Metal 默认开启；用户确认正常；Metal/CG 包围盒误差 ≤2px；FPS 118.6、p95 8.34ms；高亮笔重叠条纹留阶段 6 |
-| 6 | P3-B2 GPU 笔刷基础 | done | 待填 | pressure/altitude/azimuth 顶点属性；BrushEngine 参数上传；GPU 笔刷布局测试 |
-| 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | done | 待填 | Pencil 颗粒；高亮笔 stencil 单次覆盖；GPUBrushMatrix 通过；用户确认继续 |
+| 6 | P3-B2 GPU 笔刷基础 | done | 4854593 | pressure/altitude/azimuth 顶点属性；BrushEngine 参数上传；GPU 笔刷布局测试 |
+| 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | done | 4854593 | Pencil 颗粒；高亮笔 stencil 单次覆盖；GPUBrushMatrix 通过；用户确认继续 |
 | 8 | P3-B4 分块缓存基础 | in_progress | — | — |
 | 9 | P3-B5 脏区失效与跨 tile 合成 | pending | — | — |
 | 10 | P3-B6 增量缓冲与画布视口 | pending | — | — |
