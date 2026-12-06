@@ -18,7 +18,6 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
     // Static layers: completed strokes and the grid are rasterized once and
     // only the active stroke is redrawn per frame.
     private var completedImage: UIImage?
-    private var gridImage: UIImage?
     private var cachedSize: CGSize = .zero
 
     // Lightweight frame pacing diagnostics used before the stage-1B HUD exists.
@@ -168,6 +167,13 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
 
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(handleWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
+
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(handleEnterBackground),
             name: UIApplication.didEnterBackgroundNotification,
             object: nil
@@ -201,7 +207,6 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         }
         if bounds.size != cachedSize {
             cachedSize = bounds.size
-            gridImage = nil
             completedImage = nil
             setNeedsDisplay()
         }
@@ -212,20 +217,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        if gridImage == nil {
-            gridImage = makeGridImage()
-        }
-        context.saveGState()
-        context.translateBy(
-            x: CGFloat(pageTransform.translation.x),
-            y: CGFloat(pageTransform.translation.y)
-        )
-        context.scaleBy(
-            x: CGFloat(pageTransform.scale),
-            y: CGFloat(pageTransform.scale)
-        )
-        gridImage?.draw(at: .zero)
-        context.restoreGState()
+        drawGrid(in: context)
 
         if !useMetal {
             if completedImage == nil {
@@ -330,6 +322,13 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         saveSnapshot()
     }
 
+    @objc private func handleWillEnterForeground() {
+        completedImage = nil
+        metalView?.invalidateCache()
+        updateMetalIfNeeded()
+        setNeedsDisplay()
+    }
+
     @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
         let anchor = gesture.location(in: self)
         viewport.zoom(
@@ -380,22 +379,9 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
 
         let image = renderer.image { context in
-            if let gridImage {
-                context.cgContext.saveGState()
-                context.cgContext.translateBy(
-                    x: CGFloat(pageTransform.translation.x),
-                    y: CGFloat(pageTransform.translation.y)
-                )
-                context.cgContext.scaleBy(
-                    x: CGFloat(pageTransform.scale),
-                    y: CGFloat(pageTransform.scale)
-                )
-                gridImage.draw(at: .zero)
-                context.cgContext.restoreGState()
-            } else {
-                UIColor.white.setFill()
-                context.fill(bounds)
-            }
+            UIColor.white.setFill()
+            context.fill(bounds)
+            drawGrid(in: context.cgContext)
             let completedDisplay = completedStrokes.map { displayStroke(for: $0) }
             InkCGRenderer.draw(
                 strokes: completedDisplay,
@@ -670,37 +656,35 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func makeGridImage() -> UIImage {
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = window?.screen.scale ?? UIScreen.main.scale
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+    private func drawGrid(in context: CGContext) {
+        let scale = CGFloat(pageTransform.scale)
+        let screen = window?.screen.scale ?? UIScreen.main.scale
+        context.saveGState()
+        context.translateBy(
+            x: CGFloat(pageTransform.translation.x),
+            y: CGFloat(pageTransform.translation.y)
+        )
+        context.scaleBy(x: scale, y: scale)
+        context.setStrokeColor(UIColor.systemGray5.cgColor)
+        context.setLineWidth(0.5 / max(1, scale * screen))
 
-        return renderer.image { context in
-            UIColor.white.setFill()
-            context.fill(bounds)
-
-            let cgContext = context.cgContext
-            cgContext.setStrokeColor(UIColor.systemGray5.cgColor)
-            cgContext.setLineWidth(0.5 / (window?.screen.scale ?? 2))
-
-            let spacing: CGFloat = 32
-            var x: CGFloat = 0
-            while x <= bounds.width {
-                cgContext.move(to: CGPoint(x: x, y: 0))
-                cgContext.addLine(to: CGPoint(x: x, y: bounds.height))
-                x += spacing
-            }
-
-            var y: CGFloat = 0
-            while y <= bounds.height {
-                cgContext.move(to: CGPoint(x: 0, y: y))
-                cgContext.addLine(to: CGPoint(x: bounds.width, y: y))
-                y += spacing
-            }
-
-            cgContext.strokePath()
+        let spacing: CGFloat = 32
+        var x: CGFloat = 0
+        while x <= bounds.width {
+            context.move(to: CGPoint(x: x, y: 0))
+            context.addLine(to: CGPoint(x: x, y: bounds.height))
+            x += spacing
         }
+
+        var y: CGFloat = 0
+        while y <= bounds.height {
+            context.move(to: CGPoint(x: 0, y: y))
+            context.addLine(to: CGPoint(x: bounds.width, y: y))
+            y += spacing
+        }
+
+        context.strokePath()
+        context.restoreGState()
     }
 
     private func startDisplayLink() {
@@ -781,7 +765,13 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
             eventP95Millis: eventP95,
             sampleRate: sampleRate,
             isRecording: isRecording,
-            isReplaying: isReplaying
+            isReplaying: isReplaying,
+            zoom: Double(pageTransform.scale),
+            tileLOD: Double(metalView?.tileLOD ?? 0),
+            tileCount: metalView?.visibleTileCount ?? 0,
+            tileMemoryMB: Double(metalView?.tileMemoryBytes ?? 0) / 1_048_576.0,
+            metalEnabled: useMetal,
+            renderScale: Double(metalView?.renderScale ?? 0)
         )
     }
 

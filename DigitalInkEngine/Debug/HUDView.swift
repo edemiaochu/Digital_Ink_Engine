@@ -43,7 +43,7 @@ final class HUDView: UIView {
 
     func update(_ metrics: CanvasMetrics) {
         label.text = String(
-            format: "FPS %5.1f  p95 %5.1fms  max %5.1fms  drop %d\nsamples %d  coal %d  gaps %d  strokes %d\nevent %.2fms p95 %.2fms  rate %.0f/s",
+            format: "FPS %5.1f  p95 %5.1fms  max %5.1fms  drop %d\nsamples %d  coal %d  gaps %d  strokes %d\nevent %.2fms p95 %.2fms  rate %.0f/s\nzoom %.2fx  LOD %.0f  tiles %d  %.0fMB  metal %@  render %.1fx",
             metrics.fps,
             metrics.frameIntervalP95 * 1000,
             metrics.frameIntervalMax * 1000,
@@ -54,7 +54,13 @@ final class HUDView: UIView {
             metrics.completedStrokes,
             metrics.lastEventMillis,
             metrics.eventP95Millis,
-            metrics.sampleRate
+            metrics.sampleRate,
+            metrics.zoom,
+            metrics.tileLOD,
+            metrics.tileCount,
+            metrics.tileMemoryMB,
+            metrics.metalEnabled ? "on" : "off",
+            metrics.renderScale
         )
 
         switch (metrics.isRecording, metrics.isReplaying) {

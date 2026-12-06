@@ -19,9 +19,14 @@ final class InkTileCache {
     private let device: MTLDevice
     private let renderer: InkMetalRenderer
     private let brushLibrary: BrushLibrary
-    private let tileSize: CGFloat = 256
+    private let baseTileSize: CGFloat = 256
     private let guardInset: CGFloat = 1
-    private let scale: CGFloat
+    private var screenScale: CGFloat
+    private var currentTileSize: CGFloat {
+        if currentLOD >= 16 { return 64 }
+        if currentLOD >= 8 { return 128 }
+        return baseTileSize
+    }
 
     private var tiles: [TileKey: Tile] = [:]
     private var strokes: [InkStroke] = []
@@ -33,6 +38,9 @@ final class InkTileCache {
     private var needsFullRebuild = true
     private var lastRebuiltTileKeys: Set<TileKey> = []
     private(set) var lastRebuildMilliseconds: Double = 0
+    private(set) var currentLOD: CGFloat
+    private(set) var didDowngradeForMemory = false
+    private let memoryBudget = 256 * 1024 * 1024
 
     init(
         device: MTLDevice,
@@ -43,8 +51,28 @@ final class InkTileCache {
         self.device = device
         self.renderer = renderer
         self.brushLibrary = brushLibrary
-        self.scale = scale
+        self.screenScale = scale
+        self.currentLOD = scale
     }
+
+    func setScreenScale(_ scale: CGFloat) {
+        guard scale > 0, scale != screenScale else { return }
+        screenScale = scale
+        currentLOD = scale
+        tiles.removeAll()
+        dirtyTiles.removeAll()
+        needsFullRebuild = true
+    }
+
+    var estimatedTileBytes: Int {
+        tiles.values.reduce(0) { total, tile in
+            total
+                + tile.texture.width * tile.texture.height * 4
+                + tile.stencil.width * tile.stencil.height
+        }
+    }
+
+    var visibleTileCount: Int { tiles.count }
 
     func update(strokes: [InkStroke], pageSize: CGSize) {
         let newSignature = strokes
@@ -103,31 +131,55 @@ final class InkTileCache {
         transform: PageTransform
     ) {
         guard pageSize.width > 0, pageSize.height > 0 else { return }
-        if needsFullRebuild || !dirtyTiles.isEmpty {
-            rebuild(commandBuffer: commandBuffer)
+
+        let desiredLOD = lodScale(for: transform.scale)
+        if desiredLOD != currentLOD {
+            currentLOD = desiredLOD
+            tiles.removeAll()
+            dirtyTiles.removeAll()
+            needsFullRebuild = true
+        }
+
+        let visible = visibleGrid(transform: transform)
+        let visibleKeys = Set(visible.keys)
+        tiles = tiles.filter { visibleKeys.contains($0.key) }
+
+        while estimatedBytes(for: visibleKeys) > memoryBudget, currentLOD > 1 {
+            currentLOD /= 2
+            didDowngradeForMemory = true
+            tiles.removeAll()
+            dirtyTiles.removeAll()
+            needsFullRebuild = true
+        }
+
+        if needsFullRebuild {
+            dirtyTiles = visibleKeys
+            needsFullRebuild = false
+        } else {
+            dirtyTiles = dirtyTiles.intersection(visibleKeys)
+        }
+
+        if !dirtyTiles.isEmpty {
+            rebuild(commandBuffer: commandBuffer, grid: visible)
         }
 
         let tileDraws = tiles.values.map { tile in
             (texture: tile.texture, rect: tile.displayRect, uvRect: tile.uvRect)
         }
+        let useNearestSampling = false
         renderer.renderTiles(
             tiles: tileDraws,
             pageSize: SIMD2<Float>(Float(pageSize.width), Float(pageSize.height)),
             pageTransform: transform,
+            useNearestSampling: useNearestSampling,
             descriptor: descriptor,
             commandBuffer: commandBuffer
         )
     }
 
-    private func rebuild(commandBuffer: MTLCommandBuffer) {
+    private func rebuild(commandBuffer: MTLCommandBuffer, grid: [TileKey: CGRect]) {
         let start = CFAbsoluteTimeGetCurrent()
-        let grid = makeGrid()
         var rebuilt: Set<TileKey> = []
-
-        if needsFullRebuild {
-            dirtyTiles = Set(grid.keys)
-            needsFullRebuild = false
-        }
 
         for key in dirtyTiles {
             guard let displayRect = grid[key] else { continue }
@@ -190,18 +242,50 @@ final class InkTileCache {
         )
     }
 
+    private func lodScale(for zoom: Float) -> CGFloat {
+        let desired = CGFloat(zoom) * screenScale
+        let clamped = min(16, max(1, desired))
+        var lod: CGFloat = 1
+        while lod < clamped {
+            lod *= 2
+        }
+        return lod
+    }
+
+    private func visibleGrid(transform: PageTransform) -> [TileKey: CGRect] {
+        let viewSize = pageSize
+        let viewWidth = Float(viewSize.width)
+        let viewHeight = Float(viewSize.height)
+        let p0 = transform.pagePoint(fromView: SIMD2<Float>(0, 0))
+        let p1 = transform.pagePoint(fromView: SIMD2<Float>(viewWidth, viewHeight))
+
+        let pageRect = CGRect(
+            x: CGFloat(min(p0.x, p1.x)),
+            y: CGFloat(min(p0.y, p1.y)),
+            width: CGFloat(abs(p1.x - p0.x)),
+            height: CGFloat(abs(p1.y - p0.y))
+        )
+        let expanded = pageRect.insetBy(dx: -currentTileSize, dy: -currentTileSize)
+        return makeGrid().filter { $0.value.intersects(expanded) }
+    }
+
+    private func estimatedBytes(for keys: Set<TileKey>) -> Int {
+        let pixelSize = Int((currentTileSize * currentLOD).rounded())
+        return keys.count * pixelSize * pixelSize * 5
+    }
+
     private func makeGrid() -> [TileKey: CGRect] {
-        let columns = max(1, Int(ceil(pageSize.width / tileSize)))
-        let rows = max(1, Int(ceil(pageSize.height / tileSize)))
+        let columns = max(1, Int(ceil(pageSize.width / currentTileSize)))
+        let rows = max(1, Int(ceil(pageSize.height / currentTileSize)))
         var grid: [TileKey: CGRect] = [:]
 
         for row in 0..<rows {
             for column in 0..<columns {
                 let rect = CGRect(
-                    x: CGFloat(column) * tileSize,
-                    y: CGFloat(row) * tileSize,
-                    width: min(tileSize, pageSize.width - CGFloat(column) * tileSize),
-                    height: min(tileSize, pageSize.height - CGFloat(row) * tileSize)
+                    x: CGFloat(column) * currentTileSize,
+                    y: CGFloat(row) * currentTileSize,
+                    width: min(currentTileSize, pageSize.width - CGFloat(column) * currentTileSize),
+                    height: min(currentTileSize, pageSize.height - CGFloat(row) * currentTileSize)
                 )
                 guard rect.width > 0, rect.height > 0 else { continue }
                 grid[TileKey(x: column, y: row)] = rect
@@ -217,8 +301,8 @@ final class InkTileCache {
             .intersection(pageRect)
         guard renderRect.width > 0, renderRect.height > 0 else { return nil }
 
-        let pixelWidth = max(1, Int((renderRect.width * scale).rounded()))
-        let pixelHeight = max(1, Int((renderRect.height * scale).rounded()))
+        let pixelWidth = max(1, Int((renderRect.width * currentLOD).rounded()))
+        let pixelHeight = max(1, Int((renderRect.height * currentLOD).rounded()))
         guard let texture = makeTexture(
             format: .bgra8Unorm,
             width: pixelWidth,

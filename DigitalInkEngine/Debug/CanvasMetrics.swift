@@ -14,4 +14,10 @@ struct CanvasMetrics {
     var sampleRate: Double
     var isRecording: Bool
     var isReplaying: Bool
+    var zoom: Double
+    var tileLOD: Double
+    var tileCount: Int
+    var tileMemoryMB: Double
+    var metalEnabled: Bool
+    var renderScale: Double
 }

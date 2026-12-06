@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 11
+current_stage: 12
 delivery: push-merge
 ---
 
@@ -37,8 +37,8 @@ delivery: push-merge
 | 8 | P3-B4 分块缓存基础 | done | 6fb1c68 | 256pt tile 离屏渲染 + 透明合成；TileCacheTests 通过；用户确认无缺块/接缝；整页重建留阶段 9 |
 | 9 | P3-B5 脏区失效与跨 tile 合成 | done | 待填 | 包围盒脏区只重建相交 tile；1pt guard band + UV 内缩；TileCacheTests 通过；用户确认 |
 | 10 | P3-B6 增量缓冲与画布视口 | done | 8a52654 | ViewportTests/DynamicBufferTests 通过；视口锚点/边界/输入映射正确；活动/预测独立动态 buffer；用户确认 |
-| 11 | P3-B7 Tile LOD、Retina 与 120Hz | in_progress | — | — |
-| 12 | P3-B8 HUD、延迟与规模性能 | pending | — | — |
+| 11 | P3-B7 Tile LOD、Retina 与 120Hz | done | 待填 | 1x/2x/4x/8x/16x LOD、可见 tile、256MB 预算、矢量网格、2x 超采样 drawable；HUD 诊断；用户确认可写；清晰度主观问题记 follow-up |
+| 12 | P3-B8 HUD、延迟与规模性能 | in_progress | — | — |
 | 13A | P4-A1 撤销/重做、空间索引与整笔橡皮擦 | pending | — | — |
 | 13B | P4-A2 编辑 UI、集成与真机验收 | pending | — | — |
 | 14 | P4-B 分段橡皮擦基础 | pending | — | — |
@@ -83,6 +83,9 @@ delivery: push-merge
 | 2026-12-06 | 9 | Tile 渲染外扩 1pt，合成 UV 内缩 | 减少 tile 边界 AA 接缝和半透明重复混合 |
 | 2026-12-06 | 10 | 视口使用 PageTransform（scale/translation），tile 纹理保持页坐标 | 缩放/平移只影响合成与输入映射，不重建 tile |
 | 2026-12-06 | 10 | 活动/预测笔迹用 InkDynamicBuffer + MeshDiff 只上传后缀 | 避免每帧重新分配 MTLBuffer；预测 buffer 独立 |
+| 2026-12-06 | 11 | 高 LOD 自适应缩小 tile（256/128/64 pt） | 保持 1024px 纹理，控制 256MB 预算 |
+| 2026-12-06 | 11 | ≤100 笔或 zoom≥4 直绘矢量；drawable 2x 超采样 | 少量笔迹避免 tile 重采样、提升边缘质量；大量笔迹仍走 tile 缓存 |
+| 2026-12-06 | 11 | MTKView MSAA 尝试失败后回滚 | 4x MSAA 破坏绘制；改用 drawable 超采样，先保证可写 |
 
 ## 阻塞
 
@@ -100,6 +103,7 @@ delivery: push-merge
 - 阶段 3：Pencil 颗粒纹理留到阶段 6；当前用透明度/压力区分。
 - 阶段 4B：BackgroundMeshFinalizer 已实现但尚未接入渲染路径；阶段 5/6 接入。
 - 阶段 5：半透明笔刷网格重叠导致 Metal alpha 加深，阶段 6 已用 stencil 单次覆盖修复。
+- 阶段 11：清晰度主观不如 Goodnotes；像素检查未见低分辨率放大，疑似 Ballpoint 过细/对比度低。待 Pen/Brush 粗线 A/B，再决定加粗默认笔刷或换抗锯齿方案。
 
 ## 恢复说明
 

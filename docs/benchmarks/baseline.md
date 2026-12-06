@@ -160,3 +160,12 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 动态 buffer：活动/预测笔迹各用独立 `InkDynamicBuffer`；`MeshDiff` 找到首个变化顶点/索引，只上传后缀；容量按需增长。
 - 测试：`ViewportTests`（锚点、缩放范围、平移边界、输入往返）、`DynamicBufferTests`（容量增长/内容保留、偏移上传、mesh diff）、`TileCacheTests` 仍通过。
 - 用户真机确认可继续（未报告错位/卡顿）。
+
+## 阶段 11 Tile LOD、Retina 与 120Hz（2026-12-06）
+
+- LOD：按 drawable 像素选择 1x/2x/4x/8x/16x，高 LOD 自动缩小 tile（256/128/64 pt），只保留可见 tile + 一圈邻居；256MB 预算不足时自动降 LOD。
+- 网格：改为矢量绘制（不再放大 1x 位图）。
+- 渲染路径：完成笔迹 ≤100 笔或 zoom≥4 时直接画矢量网格；大量笔迹用 tile 缓存。drawable 采用 2x 超采样（render 4.0x）后由系统缩回，提供边缘抗锯齿。
+- HUD：新增 zoom/LOD/tiles/MB/render 诊断。
+- 真机：用户确认能正常书写；8x 下 LOD/直接矢量路径可写，HUD 119.9 FPS。
+- **已知问题（follow-up）**：用户主观认为清晰度仍不如 Goodnotes，尤其是细 Ballpoint；原生像素检查显示 1x 下笔迹约 4 px 宽、边缘 1 px AA，8x 直绘边缘为 1 px 硬边/AA 过渡，未发现低分辨率放大。下一步做 Pen/Brush 粗线 A/B，并按结果决定是否加粗 Ballpoint/默认笔刷或改抗锯齿方案。

@@ -79,7 +79,72 @@ final class TileCacheTests: XCTestCase {
         return count
     }
 
-    private func render(cache: InkTileCache, device: MTLDevice, size: CGSize) throws -> [UInt8] {
+    func testTileLODDowngradesToFitMemoryBudget() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal device available")
+        }
+        guard let library = device.makeDefaultLibrary() else {
+            throw XCTSkip("Host Metal library unavailable")
+        }
+
+        let renderer = try InkMetalRenderer(device: device, library: library)
+        let cache = InkTileCache(
+            device: device,
+            renderer: renderer,
+            brushLibrary: .standard,
+            scale: 2
+        )
+        let pageSize = CGSize(width: 1200, height: 1200)
+        let stroke = stroke(
+            from: CGPoint(x: 560, y: 560),
+            to: CGPoint(x: 640, y: 640)
+        )
+        cache.update(strokes: [stroke], pageSize: pageSize)
+
+        let transform = PageTransform(scale: 4, translation: SIMD2<Float>(-1800, -1800))
+        _ = try render(cache: cache, device: device, size: pageSize, transform: transform)
+
+        XCTAssertEqual(cache.currentLOD, 8)
+        XCTAssertLessThanOrEqual(cache.estimatedTileBytes, 256 * 1024 * 1024)
+        XCTAssertGreaterThan(cache.visibleTileCount, 0)
+    }
+
+    func testEightTimesZoomUsesLOD16WithinBudget() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal device available")
+        }
+        guard let library = device.makeDefaultLibrary() else {
+            throw XCTSkip("Host Metal library unavailable")
+        }
+
+        let renderer = try InkMetalRenderer(device: device, library: library)
+        let cache = InkTileCache(
+            device: device,
+            renderer: renderer,
+            brushLibrary: .standard,
+            scale: 2
+        )
+        let pageSize = CGSize(width: 1200, height: 1200)
+        let stroke = stroke(
+            from: CGPoint(x: 560, y: 560),
+            to: CGPoint(x: 640, y: 640)
+        )
+        cache.update(strokes: [stroke], pageSize: pageSize)
+
+        let transform = PageTransform(scale: 8, translation: SIMD2<Float>(-4200, -4200))
+        _ = try render(cache: cache, device: device, size: pageSize, transform: transform)
+
+        XCTAssertEqual(cache.currentLOD, 16)
+        XCTAssertLessThanOrEqual(cache.estimatedTileBytes, 256 * 1024 * 1024)
+        XCTAssertGreaterThan(cache.visibleTileCount, 0)
+    }
+
+    private func render(
+        cache: InkTileCache,
+        device: MTLDevice,
+        size: CGSize,
+        transform: PageTransform = PageTransform()
+    ) throws -> [UInt8] {
         let width = Int(size.width)
         let height = Int(size.height)
         let colorDescriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -114,7 +179,7 @@ final class TileCacheTests: XCTestCase {
 
         let queue = try XCTUnwrap(device.makeCommandQueue())
         let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
-        cache.render(commandBuffer: commandBuffer, descriptor: pass, transform: PageTransform())
+        cache.render(commandBuffer: commandBuffer, descriptor: pass, transform: transform)
 
         let bytesPerRow = width * 4
         let readback = try XCTUnwrap(device.makeBuffer(length: bytesPerRow * height, options: .storageModeShared))

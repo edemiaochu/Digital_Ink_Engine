@@ -53,6 +53,8 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         layer.isOpaque = false
         enableSetNeedsDisplay = true
         isPaused = true
+        preferredFramesPerSecond = 120
+        autoResizeDrawable = false
         framebufferOnly = true
         isUserInteractionEnabled = false
     }
@@ -79,11 +81,35 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         setNeedsDisplay()
     }
 
+    var tileLOD: CGFloat { tileCache.currentLOD }
+    var visibleTileCount: Int { tileCache.visibleTileCount }
+    var tileMemoryBytes: Int { tileCache.estimatedTileBytes }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         pageSize = SIMD2<Float>(Float(bounds.width), Float(bounds.height))
+        let displayScale = window?.screen.scale ?? traitCollection.displayScale
+        if displayScale > 0 {
+            if contentScaleFactor != displayScale {
+                contentScaleFactor = displayScale
+            }
+            let supersample: CGFloat = 2
+            let renderScale = displayScale * supersample
+            let targetSize = CGSize(
+                width: bounds.width * renderScale,
+                height: bounds.height * renderScale
+            )
+            if drawableSize != targetSize {
+                drawableSize = targetSize
+            }
+            tileCache.setScreenScale(renderScale)
+        }
         tileCache.update(strokes: completed, pageSize: bounds.size)
         setNeedsDisplay()
+    }
+
+    var renderScale: CGFloat {
+        bounds.width > 0 ? drawableSize.width / bounds.width : 0
     }
 
     func draw(in view: MTKView) {
@@ -98,7 +124,22 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         descriptor.stencilAttachment.storeAction = .dontCare
         descriptor.stencilAttachment.clearStencil = 0
 
-        tileCache.render(commandBuffer: commandBuffer, descriptor: descriptor, transform: pageTransform)
+        let useDirectCompleted = pageTransform.scale >= 4 || completed.count <= 100
+        if useDirectCompleted {
+            descriptor.colorAttachments[0].loadAction = .clear
+            descriptor.colorAttachments[0].storeAction = .store
+            descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            let directCompleted = directCompletedStrokes()
+            renderer.render(
+                strokes: directCompleted,
+                pageSize: pageSize,
+                pageTransform: pageTransform,
+                descriptor: descriptor,
+                commandBuffer: commandBuffer
+            )
+        } else {
+            tileCache.render(commandBuffer: commandBuffer, descriptor: descriptor, transform: pageTransform)
+        }
 
         var bufferDraws: [MetalBufferDraw] = []
 
@@ -174,6 +215,38 @@ final class InkMetalView: MTKView, MTKViewDelegate {
         let samples = BrushEngine.samples(for: stroke, configuration: configuration)
         guard !samples.isEmpty else { return nil }
         return StrokeMeshBuilder.build(samples: samples)
+    }
+
+    private func directCompletedStrokes() -> [MetalStroke] {
+        let viewRect = CGRect(
+            x: 0,
+            y: 0,
+            width: CGFloat(pageSize.x),
+            height: CGFloat(pageSize.y)
+        )
+        return completed.compactMap { stroke -> MetalStroke? in
+            guard let mesh = buildMesh(for: stroke) else { return nil }
+            let bounds = mesh.bounds
+            let viewMin = pageTransform.viewPoint(
+                fromPage: SIMD2<Float>(bounds.minX, bounds.minY)
+            )
+            let viewMax = pageTransform.viewPoint(
+                fromPage: SIMD2<Float>(bounds.maxX, bounds.maxY)
+            )
+            let viewBounds = CGRect(
+                x: CGFloat(min(viewMin.x, viewMax.x)),
+                y: CGFloat(min(viewMin.y, viewMax.y)),
+                width: CGFloat(abs(viewMax.x - viewMin.x)),
+                height: CGFloat(abs(viewMax.y - viewMin.y))
+            )
+            guard viewBounds.intersects(viewRect) else { return nil }
+            return MetalStroke(
+                mesh: mesh,
+                color: color(for: stroke),
+                mode: mode(for: stroke),
+                grain: grain(for: stroke)
+            )
+        }
     }
 
     private func uploadVertices(

@@ -59,6 +59,7 @@ public final class InkMetalRenderer {
     private let tilePipeline: MTLRenderPipelineState
     private let tileStencilState: MTLDepthStencilState
     private let tileSampler: MTLSamplerState
+    private let nearestTileSampler: MTLSamplerState
 
     public init(device: MTLDevice, library: MTLLibrary) throws {
         self.device = device
@@ -142,6 +143,16 @@ public final class InkMetalRenderer {
             throw InkMetalRendererError.missingFunctions
         }
         self.tileSampler = tileSampler
+
+        let nearestDescriptor = MTLSamplerDescriptor()
+        nearestDescriptor.minFilter = .nearest
+        nearestDescriptor.magFilter = .nearest
+        nearestDescriptor.sAddressMode = .clampToEdge
+        nearestDescriptor.tAddressMode = .clampToEdge
+        guard let nearestTileSampler = device.makeSamplerState(descriptor: nearestDescriptor) else {
+            throw InkMetalRendererError.missingFunctions
+        }
+        self.nearestTileSampler = nearestTileSampler
     }
 
     public func render(
@@ -263,6 +274,7 @@ public final class InkMetalRenderer {
         tiles: [(texture: MTLTexture, rect: CGRect, uvRect: CGRect)],
         pageSize: SIMD2<Float>,
         pageTransform: PageTransform,
+        useNearestSampling: Bool = false,
         descriptor: MTLRenderPassDescriptor,
         commandBuffer: MTLCommandBuffer
     ) {        guard pageSize.x > 0, pageSize.y > 0 else { return }
@@ -279,7 +291,7 @@ public final class InkMetalRenderer {
         }
         encoder.setRenderPipelineState(tilePipeline)
         encoder.setDepthStencilState(tileStencilState)
-        encoder.setFragmentSamplerState(tileSampler, index: 0)
+        encoder.setFragmentSamplerState(useNearestSampling ? nearestTileSampler : tileSampler, index: 0)
 
         for tile in tiles {
             let viewMinX = tile.rect.minX * CGFloat(pageTransform.scale) + CGFloat(pageTransform.translation.x)
