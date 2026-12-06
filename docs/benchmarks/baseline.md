@@ -107,3 +107,11 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 参数：One Euro `minCutoff=2.0`、`beta=0.02`、`dCutoff=1.0`；Catmull-Rom 仅在最大转角 < 35° 且点数 ≥ 4 时启用。
 - 诊断（约 20 笔、3,993 采样）：FPS 114.2；帧间隔 p95 8.34 ms；max 47.05 ms；丢帧 28；采样缺口 0；事件处理 p95 0.62 ms；单次事件 max 28.82 ms（笔画结束缓存合成，阶段 3 分块缓存优化）。
 - 采样率（最近 1 秒）175/s，证明 HUD 滚动窗口已生效。
+
+## 阶段 2B 真机验收（2026-12-06）
+
+- 预测层：抬笔无闪烁、无拖尾；真实采样到达后预测段被替换，不写入轨迹。
+- 录制轨迹：25 笔 / 1,471 点 / 13.39 s；笔画内时间戳单调、笔画间无重叠、全部 finalized，说明预测点未进入持久化数据。
+- 诊断：FPS 114.8；帧 p95 8.34 ms；max 46.24 ms；事件 p95 1.02 ms；单次事件 max 24.20 ms（笔画结束缓存合成）；采样缺口 0。
+- Tune 面板：minCutoff / beta / Catmull-Rom / Predicted tail 与 Reset 用户确认可用。
+- 已知限制：笔画结束的整页缓存合成仍有偶发 ~24–46 ms 帧，阶段 3 用分块缓存/Metal 解决。

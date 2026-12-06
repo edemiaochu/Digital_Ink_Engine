@@ -9,6 +9,8 @@ final class CanvasView: UIView {
     private var completedStrokes: [InkStroke] = []
     private var activeStroke: InkStroke?
     private let activeLayer = CAShapeLayer()
+    private let predictedLayer = CAShapeLayer()
+    private let predictionBuffer = PredictionBuffer()
 
     // Static layers: completed strokes and the grid are rasterized once and
     // only the active stroke is redrawn per frame.
@@ -29,6 +31,7 @@ final class CanvasView: UIView {
     private var replayGeneration = 0
     private var replayWorkItems: [DispatchWorkItem] = []
     private var isReplaying = false
+    private var pendingActiveStrokeClear = false
     private var recentSampleTimestamps: [TimeInterval] = []
     private var eventDurations: [Double] = []
 
@@ -43,10 +46,44 @@ final class CanvasView: UIView {
         }
         return true
     }()
-    private lazy var smoothingPipeline = InkSmoothingPipeline(enabled: smoothingEnabled)
+
+    private var fittingEnabled: Bool = {
+        if let value = UserDefaults.standard.object(forKey: "ink.fittingEnabled") as? Bool {
+            return value
+        }
+        return true
+    }()
+
+    private var predictionEnabled: Bool = {
+        if let value = UserDefaults.standard.object(forKey: "ink.predictionEnabled") as? Bool {
+            return value
+        }
+        return true
+    }()
+
+    private var filterMinCutoff: Double = {
+        if let value = UserDefaults.standard.object(forKey: "ink.filterMinCutoff") as? NSNumber {
+            return value.doubleValue
+        }
+        return 2.0
+    }()
+
+    private var filterBeta: Double = {
+        if let value = UserDefaults.standard.object(forKey: "ink.filterBeta") as? NSNumber {
+            return value.doubleValue
+        }
+        return 0.02
+    }()
+
+    private lazy var smoothingPipeline = makeSmoothingPipeline()
 
     var isCurrentlyRecording: Bool { isRecording }
     var isSmoothingEnabled: Bool { smoothingEnabled }
+    var isFittingEnabled: Bool { fittingEnabled }
+    var isPredictionEnabled: Bool { predictionEnabled }
+    var filterSettings: (minCutoff: Double, beta: Double) {
+        (filterMinCutoff, filterBeta)
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -65,6 +102,14 @@ final class CanvasView: UIView {
         activeLayer.lineJoin = .round
         activeLayer.contentsScale = UIScreen.main.scale
         layer.addSublayer(activeLayer)
+
+        predictedLayer.fillColor = nil
+        predictedLayer.strokeColor = UIColor.black.cgColor
+        predictedLayer.lineWidth = 3
+        predictedLayer.lineCap = .round
+        predictedLayer.lineJoin = .round
+        predictedLayer.contentsScale = UIScreen.main.scale
+        layer.addSublayer(predictedLayer)
 
         NotificationCenter.default.addObserver(
             self,
@@ -95,7 +140,10 @@ final class CanvasView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        activeLayer.frame = bounds
+        withDisabledLayerActions {
+            activeLayer.frame = bounds
+            predictedLayer.frame = bounds
+        }
         if bounds.size != cachedSize {
             cachedSize = bounds.size
             gridImage = nil
@@ -122,6 +170,8 @@ final class CanvasView: UIView {
         if isReplaying {
             clearCanvas()
         }
+        pendingActiveStrokeClear = false
+        clearPrediction()
         let eventStart = CACurrentMediaTime()
         pipeline.beginStroke()
         let points = consume(touch: touch, event: event)
@@ -150,12 +200,14 @@ final class CanvasView: UIView {
             activeStroke?.append(makeInkPoint(from: point))
         }
         updateActiveLayer()
+        updatePrediction(touch: touch, event: event)
         noteEvent(eventStart)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = inkTouch(from: touches) else { return }
         let eventStart = CACurrentMediaTime()
+        clearPrediction()
         let points = consume(touch: touch, event: event)
         for point in points {
             activeStroke?.append(makeInkPoint(from: point))
@@ -169,20 +221,22 @@ final class CanvasView: UIView {
                 recordedStrokes.append(stroke)
             }
         }
-        activeStroke = nil
         updateActiveLayer()
+        pendingActiveStrokeClear = true
         setNeedsDisplay()
         noteEvent(eventStart)
-        writeDiagnostics(force: true)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        clearPrediction()
+        pendingActiveStrokeClear = false
         activeStroke = nil
         updateActiveLayer()
         writeDiagnostics(force: true)
     }
 
     override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {
+        clearPrediction()
         for touch in touches {
             guard let index = touch.estimationUpdateIndex?.intValue else { continue }
             let replacement = makeInkPoint(touch: touch)
@@ -313,11 +367,18 @@ final class CanvasView: UIView {
         }
     }
 
+    private func makeSmoothingPipeline() -> InkSmoothingPipeline {
+        InkSmoothingPipeline(
+            enabled: smoothingEnabled,
+            parameters: OneEuroFilterParameters(minCutoff: filterMinCutoff, beta: filterBeta)
+        )
+    }
+
     private func displayStroke(for stroke: InkStroke) -> InkStroke {
         guard smoothingEnabled else { return stroke }
         var display = stroke
         let filtered = smoothingPipeline.process(stroke.points)
-        if shouldApplyCurveFitting(filtered) {
+        if fittingEnabled && shouldApplyCurveFitting(filtered) {
             display.points = CatmullRomFitter.fit(points: filtered, spacing: 1.0)
         } else {
             display.points = filtered
@@ -350,23 +411,88 @@ final class CanvasView: UIView {
         return maximumTurnDegrees < 35
     }
 
+    private func updatePrediction(touch: UITouch, event: UIEvent?) {
+        guard predictionEnabled else {
+            clearPrediction()
+            return
+        }
+        guard let predictedTouches = event?.predictedTouches(for: touch),
+              !predictedTouches.isEmpty,
+              let rawStroke = activeStroke,
+              let lastCommitted = rawStroke.points.last else {
+            clearPrediction()
+            return
+        }
+
+        let predictedPoints = predictedTouches.map { predictedTouch in
+            makeInkPoint(from: makeInkPoint(touch: predictedTouch))
+        }
+        predictionBuffer.update(predictedPoints, after: lastCommitted)
+
+        guard !predictionBuffer.predictedPoints.isEmpty else {
+            clearPrediction()
+            return
+        }
+
+        var predictedStroke = InkStroke(
+            brushID: rawStroke.brushID,
+            color: rawStroke.color,
+            width: rawStroke.width
+        )
+        predictedStroke.append(lastCommitted)
+        predictedStroke.points.append(contentsOf: predictionBuffer.predictedPoints)
+
+        let display = displayStroke(for: predictedStroke)
+        let rendered = InkCGRenderer.makeStrokePath(for: display, transform: pageTransform)
+        withDisabledLayerActions {
+            predictedLayer.path = rendered.path
+            predictedLayer.lineWidth = CGFloat(display.width * pageTransform.scale)
+
+            if rendered.isDot {
+                predictedLayer.fillColor = display.color.uiColor.cgColor
+                predictedLayer.strokeColor = UIColor.clear.cgColor
+            } else {
+                predictedLayer.fillColor = nil
+                predictedLayer.strokeColor = display.color.uiColor.cgColor
+            }
+        }
+    }
+
+    private func clearPrediction() {
+        predictionBuffer.clear()
+        withDisabledLayerActions {
+            predictedLayer.path = nil
+        }
+    }
+
+    private func withDisabledLayerActions(_ changes: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        changes()
+        CATransaction.commit()
+    }
+
     private func updateActiveLayer() {
         guard let rawStroke = activeStroke, !rawStroke.points.isEmpty else {
-            activeLayer.path = nil
+            withDisabledLayerActions {
+                activeLayer.path = nil
+            }
             return
         }
 
         let stroke = displayStroke(for: rawStroke)
         let rendered = InkCGRenderer.makeStrokePath(for: stroke, transform: pageTransform)
-        activeLayer.path = rendered.path
-        activeLayer.lineWidth = CGFloat(stroke.width * pageTransform.scale)
+        withDisabledLayerActions {
+            activeLayer.path = rendered.path
+            activeLayer.lineWidth = CGFloat(stroke.width * pageTransform.scale)
 
-        if rendered.isDot {
-            activeLayer.fillColor = stroke.color.uiColor.cgColor
-            activeLayer.strokeColor = UIColor.clear.cgColor
-        } else {
-            activeLayer.fillColor = nil
-            activeLayer.strokeColor = stroke.color.uiColor.cgColor
+            if rendered.isDot {
+                activeLayer.fillColor = stroke.color.uiColor.cgColor
+                activeLayer.strokeColor = UIColor.clear.cgColor
+            } else {
+                activeLayer.fillColor = nil
+                activeLayer.strokeColor = stroke.color.uiColor.cgColor
+            }
         }
     }
 
@@ -466,6 +592,13 @@ final class CanvasView: UIView {
         let refreshRate = Double(max(60, UIScreen.main.maximumFramesPerSecond))
         if interval > 1.5 / refreshRate {
             droppedFrames += 1
+        }
+
+        if pendingActiveStrokeClear {
+            pendingActiveStrokeClear = false
+            activeStroke = nil
+            updateActiveLayer()
+            writeDiagnostics(force: true)
         }
     }
 
@@ -626,8 +759,33 @@ final class CanvasView: UIView {
     func toggleSmoothing() {
         smoothingEnabled.toggle()
         UserDefaults.standard.set(smoothingEnabled, forKey: "ink.filterEnabled.v2")
-        smoothingPipeline = InkSmoothingPipeline(enabled: smoothingEnabled)
+        smoothingPipeline = makeSmoothingPipeline()
         completedImage = makeCompletedImage(adding: nil)
+        clearPrediction()
+        updateActiveLayer()
+        setNeedsDisplay()
+        writeDiagnostics(force: true)
+    }
+
+    func setPredictionEnabled(_ enabled: Bool) {
+        predictionEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "ink.predictionEnabled")
+        if !enabled {
+            clearPrediction()
+        }
+    }
+
+    func updateFilterSettings(minCutoff: Double, beta: Double, fittingEnabled: Bool) {        filterMinCutoff = min(5, max(0.5, minCutoff))
+        filterBeta = min(0.1, max(0, beta))
+        self.fittingEnabled = fittingEnabled
+
+        UserDefaults.standard.set(filterMinCutoff, forKey: "ink.filterMinCutoff")
+        UserDefaults.standard.set(filterBeta, forKey: "ink.filterBeta")
+        UserDefaults.standard.set(fittingEnabled, forKey: "ink.fittingEnabled")
+
+        smoothingPipeline = makeSmoothingPipeline()
+        completedImage = makeCompletedImage(adding: nil)
+        clearPrediction()
         updateActiveLayer()
         setNeedsDisplay()
         writeDiagnostics(force: true)
@@ -638,6 +796,8 @@ final class CanvasView: UIView {
         replayWorkItems.forEach { $0.cancel() }
         replayWorkItems.removeAll()
         isReplaying = false
+        pendingActiveStrokeClear = false
+        clearPrediction()
         completedStrokes.removeAll()
         activeStroke = nil
         completedImage = nil

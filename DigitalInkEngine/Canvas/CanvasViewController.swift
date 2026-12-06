@@ -8,6 +8,7 @@ final class CanvasViewController: UIViewController {
     private let clearButton = UIButton(type: .system)
     private let benchmarksButton = UIButton(type: .system)
     private let filterButton = UIButton(type: .system)
+    private let tuneButton = UIButton(type: .system)
     private let snapshotButton = UIButton(type: .system)
     private var hudTimer: Timer?
 
@@ -23,9 +24,10 @@ final class CanvasViewController: UIViewController {
         configureButton(clearButton, title: "Clear", identifier: "clearButton", action: #selector(clearCanvas))
         configureButton(benchmarksButton, title: "Benchmarks", identifier: "benchmarksButton", action: #selector(showBenchmarks))
         configureButton(filterButton, title: "Filter On", identifier: "filterButton", action: #selector(toggleFilter))
+        configureButton(tuneButton, title: "Tune", identifier: "filterSettingsButton", action: #selector(showFilterSettings))
         configureButton(snapshotButton, title: "Snapshot", identifier: "snapshotButton", action: #selector(saveSnapshot))
 
-        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, filterButton, benchmarksButton])
+        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, filterButton, tuneButton, benchmarksButton])
         toolbar.axis = .horizontal
         toolbar.spacing = 6
         toolbar.translatesAutoresizingMaskIntoConstraints = false
@@ -119,6 +121,13 @@ final class CanvasViewController: UIViewController {
 
     private func updateFilterButtonTitle() {
         filterButton.setTitle(canvasView.isSmoothingEnabled ? "Filter On" : "Filter Off", for: .normal)
+    }
+
+    @objc private func showFilterSettings() {
+        let controller = FilterSettingsViewController(canvasView: canvasView)
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.modalPresentationStyle = .formSheet
+        present(navigation, animated: true)
     }
 
     @objc private func showBenchmarks() {

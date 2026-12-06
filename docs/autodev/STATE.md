@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 2B
+current_stage: 3
 delivery: push-merge
 ---
 
@@ -27,8 +27,8 @@ delivery: push-merge
 | 1A | P0 输入与绘制基线 | done | 7cb7055 | 真机约 10 分钟 / 25 笔 / 21,840 采样；coalesced 10,474（最大 16）；同笔画 50ms 缺口 0；压力/方位角变化可见；无崩溃；环影/尾笔问题已记录 |
 | 1B | P0 轨迹录制、HUD 与 PencilKit 对照 | done | 6b3b981 | HUD 120Hz（p95 8.34ms）；录制 17 笔/1,208 点/7.44s，回放使用原始点（偏差 0）；PencilKit 页可书写；用户确认完成 |
 | 2A | P1 滤波与曲线拟合 | done | 5dcb99d | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
-| 2B | P1 预测、回归与调参 | pending | — | — |
-| 3 | P2 笔刷引擎 | pending | — | — |
+| 2B | P1 预测、回归与调参 | done | 待填 | 预测层无闪烁/拖尾；Tune 面板可用；录制 25 笔/1,471 点/13.39s，无预测点残留、无重叠；golden 测试通过；帧 p95 8.34ms |
+| 3 | P2 笔刷引擎 | in_progress | — | — |
 | 4A | P3-A1 几何核心 | pending | — | — |
 | 4B | P3-A2 缓冲、基准与后台 finalize | pending | — | — |
 | 5 | P3-B1 Metal 基础管线 | pending | — | — |
@@ -65,6 +65,9 @@ delivery: push-merge
 | 2026-12-06 | 2A | One Euro 默认 minCutoff 2.0 / beta 0.02 | 用户反馈默认 1.0/0.007 过度平滑；降低低速平滑、提高高速响应 |
 | 2026-12-06 | 2A | Catmull-Rom 仅在最大转角 < 35° 且点数 ≥ 4 时启用 | 保留汉字转折、钩和短笔画；平滑弧线仍启用拟合 |
 | 2026-12-06 | 2A | 滤波开关偏好键改为 `ink.filterEnabled.v2` | 避免旧测试值导致新默认参数不生效 |
+| 2026-12-06 | 2B | 预测层使用独立 CAShapeLayer，所有 path 更新禁用隐式动画 | 修复预测段被 Core Animation 平滑变形导致的拖尾 |
+| 2026-12-06 | 2B | 抬笔后延迟到下一帧再清活动层 | 避免完成笔迹缓存尚未显示时出现一帧空白闪烁 |
+| 2026-12-06 | 2B | 预测点只进入 PredictionBuffer，不写入 activeStroke/轨迹 | 预测数据不可持久化 |
 
 ## 阻塞
 
@@ -77,7 +80,8 @@ delivery: push-merge
 
 - 快速直线抬笔瞬间最后一段真实采样会补画（约 4 ms / 12 pt），用户已确认接受为 P0 限制，阶段 2B predicted touches 缓解。
 - 笔画结束时的完成笔迹缓存合成偶发 ~45 ms 帧；阶段 3 分块缓存/Metal 解决。
-- 阶段 2A 单次事件 max 28.8 ms，位于笔画结束缓存合成路径；阶段 3 优化。
+- 阶段 2A 单次事件 max 28.8 ms，位于笔画结束缓存合成路径；阶段 2B 仍偶发 24–46 ms，阶段 3 优化。
+- 阶段 2B：拖尾/闪烁已修复，用户确认。
 
 ## 恢复说明
 
