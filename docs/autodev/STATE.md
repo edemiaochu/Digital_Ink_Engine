@@ -37,7 +37,7 @@ delivery: push-merge
 | 8 | P3-B4 分块缓存基础 | done | 6fb1c68 | 256pt tile 离屏渲染 + 透明合成；TileCacheTests 通过；用户确认无缺块/接缝；整页重建留阶段 9 |
 | 9 | P3-B5 脏区失效与跨 tile 合成 | done | 待填 | 包围盒脏区只重建相交 tile；1pt guard band + UV 内缩；TileCacheTests 通过；用户确认 |
 | 10 | P3-B6 增量缓冲与画布视口 | done | 8a52654 | ViewportTests/DynamicBufferTests 通过；视口锚点/边界/输入映射正确；活动/预测独立动态 buffer；用户确认 |
-| 11 | P3-B7 Tile LOD、Retina 与 120Hz | done | 待填 | 1x/2x/4x/8x/16x LOD、可见 tile、256MB 预算、矢量网格、2x 超采样 drawable；HUD 诊断；用户确认可写；清晰度主观问题记 follow-up |
+| 11 | P3-B7 Tile LOD、Retina 与 120Hz | done | 5abefc8 | 1x/2x/4x/8x/16x LOD、可见 tile、256MB 预算、矢量网格、2x 超采样 drawable；HUD 诊断；用户确认可写；清晰度主观问题记 follow-up |
 | 12 | P3-B8 HUD、延迟与规模性能 | in_progress | — | — |
 | 13A | P4-A1 撤销/重做、空间索引与整笔橡皮擦 | pending | — | — |
 | 13B | P4-A2 编辑 UI、集成与真机验收 | pending | — | — |
