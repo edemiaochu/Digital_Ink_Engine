@@ -1,0 +1,58 @@
+import Foundation
+import simd
+
+public struct StrokeVertex: Equatable {
+    public var position: SIMD2<Float>
+    public var uv: SIMD2<Float>
+    public var width: Float
+
+    public init(position: SIMD2<Float>, uv: SIMD2<Float>, width: Float) {
+        self.position = position
+        self.uv = uv
+        self.width = width
+    }
+}
+
+public struct StrokeMeshBounds: Equatable {
+    public var minX: Float
+    public var minY: Float
+    public var maxX: Float
+    public var maxY: Float
+
+    public init(minX: Float, minY: Float, maxX: Float, maxY: Float) {
+        self.minX = minX
+        self.minY = minY
+        self.maxX = maxX
+        self.maxY = maxY
+    }
+
+    public init(vertices: [StrokeVertex]) {
+        guard let first = vertices.first else {
+            self.init(minX: 0, minY: 0, maxX: 0, maxY: 0)
+            return
+        }
+        var minX = first.position.x
+        var minY = first.position.y
+        var maxX = first.position.x
+        var maxY = first.position.y
+        for vertex in vertices.dropFirst() {
+            minX = min(minX, vertex.position.x)
+            minY = min(minY, vertex.position.y)
+            maxX = max(maxX, vertex.position.x)
+            maxY = max(maxY, vertex.position.y)
+        }
+        self.init(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
+    }
+}
+
+public struct StrokeMesh: Equatable {
+    public var vertices: [StrokeVertex]
+    public var indices: [UInt32]
+    public var bounds: StrokeMeshBounds
+
+    public init(vertices: [StrokeVertex], indices: [UInt32]) {
+        self.vertices = vertices
+        self.indices = indices
+        self.bounds = StrokeMeshBounds(vertices: vertices)
+    }
+}
