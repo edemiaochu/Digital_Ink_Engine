@@ -29,8 +29,8 @@ delivery: push-merge
 | 2A | P1 滤波与曲线拟合 | done | 5dcb99d | 29 个 InkCore 测试通过；Filter On/Off 真机对比用户确认 On 更好；汉字转折/短笔画保持；帧 p95 8.34ms；采样缺口 0 |
 | 2B | P1 预测、回归与调参 | done | 3190c78 | 预测层无闪烁/拖尾；Tune 面板可用；录制 25 笔/1,471 点/13.39s，无预测点残留、无重叠；golden 测试通过；帧 p95 8.34ms |
 | 3 | P2 笔刷引擎 | done | 1dd1b1e | 5 种笔刷用户确认可区分；压力/速度/倾斜测试通过；笔刷/宽度持久化（Preferences 证据）；帧 p95 8.34ms；Pencil 颗粒留阶段 6 |
-| 4A | P3-A1 几何核心 | in_progress | — | — |
-| 4B | P3-A2 缓冲、基准与后台 finalize | pending | — | — |
+| 4A | P3-A1 几何核心 | done | d8d126c | 54 个测试通过；增量=全量；圆角 cap/join、退化/急转弯、并发 snapshot；10k 点构建 17.4ms（模拟器） |
+| 4B | P3-A2 缓冲、基准与后台 finalize | in_progress | — | — |
 | 5 | P3-B1 Metal 基础管线 | pending | — | — |
 | 6 | P3-B2 GPU 笔刷基础 | pending | — | — |
 | 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | pending | — | — |
