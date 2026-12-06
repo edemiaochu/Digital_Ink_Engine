@@ -1,5 +1,6 @@
 import XCTest
 import Metal
+import InkCore
 
 final class RendererSmokeTests: XCTestCase {
     func testInlineMSLRendersTriangle() throws {
@@ -113,5 +114,77 @@ final class RendererSmokeTests: XCTestCase {
         XCTAssertGreaterThan(red, 200, "Center pixel should be red, got BGRA=(\(blue),\(green),\(red),\(alpha))")
         XCTAssertLessThan(green, 60, "Center pixel should not be green")
         XCTAssertLessThan(blue, 60, "Center pixel should not be blue")
+    }
+
+    func testHostShaderRendersStrokeMesh() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal device available on this host")
+        }
+        guard let library = device.makeDefaultLibrary() else {
+            throw XCTSkip("Host app default Metal library is unavailable")
+        }
+        let renderer = try InkMetalRenderer(device: device, library: library)
+
+        let samples = [
+            BrushSample(position: SIMD2<Float>(12, 64), width: 8, alpha: 1, speed: 0, pressure: 0.5),
+            BrushSample(position: SIMD2<Float>(116, 64), width: 8, alpha: 1, speed: 0, pressure: 0.5)
+        ]
+        let mesh = StrokeMeshBuilder.build(samples: samples)
+
+        let width = 128
+        let height = 128
+        let textureDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        textureDescriptor.usage = [.renderTarget, .shaderRead]
+        textureDescriptor.storageMode = .private
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: textureDescriptor))
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
+
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
+        renderer.render(
+            strokes: [MetalStroke(mesh: mesh, color: SIMD4<Float>(1, 0, 0, 1))],
+            pageSize: SIMD2<Float>(Float(width), Float(height)),
+            descriptor: pass,
+            commandBuffer: commandBuffer
+        )
+
+        let bytesPerRow = width * 4
+        let readback = try XCTUnwrap(device.makeBuffer(length: bytesPerRow * height, options: .storageModeShared))
+        if let blit = commandBuffer.makeBlitCommandEncoder() {
+            blit.copy(
+                from: texture,
+                sourceSlice: 0,
+                sourceLevel: 0,
+                sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                sourceSize: MTLSize(width: width, height: height, depth: 1),
+                to: readback,
+                destinationOffset: 0,
+                destinationBytesPerRow: bytesPerRow,
+                destinationBytesPerImage: bytesPerRow * height
+            )
+            blit.endEncoding()
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+
+        let pixels = readback.contents().bindMemory(to: UInt8.self, capacity: bytesPerRow * height)
+        let center = (height / 2) * bytesPerRow + (width / 2) * 4
+        let blue = pixels[center]
+        let green = pixels[center + 1]
+        let red = pixels[center + 2]
+
+        XCTAssertGreaterThan(red, 180, "Stroke center should be red, got BGRA=(\(blue),\(green),\(red))")
+        XCTAssertLessThan(green, 80)
+        XCTAssertLessThan(blue, 80)
     }
 }

@@ -11,6 +11,8 @@ final class CanvasView: UIView {
     private let activeLayer = CAShapeLayer()
     private let predictedLayer = CAShapeLayer()
     private let predictionBuffer = PredictionBuffer()
+    private var metalView: InkMetalView?
+    private var useMetal = true
 
     // Static layers: completed strokes and the grid are rasterized once and
     // only the active stroke is redrawn per frame.
@@ -106,6 +108,8 @@ final class CanvasView: UIView {
     var isSmoothingEnabled: Bool { smoothingEnabled }
     var isFittingEnabled: Bool { fittingEnabled }
     var isPredictionEnabled: Bool { predictionEnabled }
+    var isMetalEnabled: Bool { useMetal }
+    var isMetalAvailable: Bool { metalView != nil }
     var currentBrushID: String { selectedBrushID }
     var currentBrushColor: InkColor { inkColor }
     var currentBrushWidthScale: Float { brushWidthScale }
@@ -139,6 +143,19 @@ final class CanvasView: UIView {
         predictedLayer.lineJoin = .round
         predictedLayer.contentsScale = UIScreen.main.scale
         layer.addSublayer(predictedLayer)
+
+        let persistedMetal = UserDefaults.standard.object(forKey: "ink.metalEnabled") as? Bool
+        useMetal = persistedMetal ?? true
+        if let metal = InkMetalView(frame: bounds, brushLibrary: brushLibrary) {
+            metal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            metal.isHidden = !useMetal
+            addSubview(metal)
+            metalView = metal
+        } else {
+            useMetal = false
+        }
+        activeLayer.isHidden = useMetal
+        predictedLayer.isHidden = useMetal
 
         NotificationCenter.default.addObserver(
             self,
@@ -188,10 +205,12 @@ final class CanvasView: UIView {
         }
         gridImage?.draw(at: bounds.origin)
 
-        if completedImage == nil {
-            completedImage = makeCompletedImage(adding: nil)
+        if !useMetal {
+            if completedImage == nil {
+                completedImage = makeCompletedImage(adding: nil)
+            }
+            completedImage?.draw(at: bounds.origin)
         }
-        completedImage?.draw(at: bounds.origin)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -297,9 +316,9 @@ final class CanvasView: UIView {
                 UIColor.white.setFill()
                 context.fill(bounds)
             }
-            completedImage?.draw(at: bounds.origin)
+            let completedDisplay = completedStrokes.map { displayStroke(for: $0) }
             InkCGRenderer.draw(
-                strokes: [],
+                strokes: completedDisplay,
                 activeStroke: activeStroke.map { displayStroke(for: $0) },
                 brushLibrary: brushLibrary,
                 in: context.cgContext,
@@ -464,6 +483,11 @@ final class CanvasView: UIView {
             return
         }
 
+        if useMetal {
+            updateMetalIfNeeded()
+            return
+        }
+
         var predictedStroke = InkStroke(
             brushID: rawStroke.brushID,
             color: rawStroke.color,
@@ -488,6 +512,9 @@ final class CanvasView: UIView {
         withDisabledLayerActions {
             predictedLayer.path = nil
         }
+        if useMetal {
+            updateMetalIfNeeded()
+        }
     }
 
     private func withDisabledLayerActions(_ changes: () -> Void) {
@@ -502,6 +529,14 @@ final class CanvasView: UIView {
             withDisabledLayerActions {
                 activeLayer.path = nil
             }
+            if useMetal {
+                updateMetalIfNeeded()
+            }
+            return
+        }
+
+        if useMetal {
+            updateMetalIfNeeded()
             return
         }
 
@@ -517,6 +552,7 @@ final class CanvasView: UIView {
     }
 
     private func appendToCompletedImage(_ stroke: InkStroke) {
+        guard !useMetal else { return }
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = window?.screen.scale ?? UIScreen.main.scale
         format.opaque = false
@@ -778,11 +814,60 @@ final class CanvasView: UIView {
         }
     }
 
+    private func updateMetalIfNeeded() {
+        guard useMetal, let metalView else { return }
+        let completedDisplay = completedStrokes.map { displayStroke(for: $0) }
+        let activeDisplay = activeStroke.map { displayStroke(for: $0) }
+        metalView.update(
+            completed: completedDisplay,
+            active: activeDisplay,
+            predicted: currentPredictedDisplayStroke()
+        )
+    }
+
+    private func currentPredictedDisplayStroke() -> InkStroke? {
+        guard let rawStroke = activeStroke,
+              let lastCommitted = rawStroke.points.last,
+              !predictionBuffer.predictedPoints.isEmpty else {
+            return nil
+        }
+        var stroke = InkStroke(
+            brushID: rawStroke.brushID,
+            color: rawStroke.color,
+            width: rawStroke.width
+        )
+        stroke.append(lastCommitted)
+        stroke.points.append(contentsOf: predictionBuffer.predictedPoints)
+        return displayStroke(for: stroke)
+    }
+
+    func toggleMetal() {
+        guard let metalView else { return }
+        useMetal.toggle()
+        UserDefaults.standard.set(useMetal, forKey: "ink.metalEnabled")
+        metalView.isHidden = !useMetal
+        activeLayer.isHidden = useMetal
+        predictedLayer.isHidden = useMetal
+
+        if useMetal {
+            metalView.invalidateCache()
+            updateMetalIfNeeded()
+        } else {
+            completedImage = nil
+            updateActiveLayer()
+        }
+        setNeedsDisplay()
+    }
+
     func toggleSmoothing() {
         smoothingEnabled.toggle()
         UserDefaults.standard.set(smoothingEnabled, forKey: "ink.filterEnabled.v2")
         smoothingPipeline = makeSmoothingPipeline()
-        completedImage = makeCompletedImage(adding: nil)
+        if useMetal {
+            metalView?.invalidateCache()
+        } else {
+            completedImage = makeCompletedImage(adding: nil)
+        }
         clearPrediction()
         updateActiveLayer()
         setNeedsDisplay()
@@ -831,7 +916,8 @@ final class CanvasView: UIView {
         }
     }
 
-    func updateFilterSettings(minCutoff: Double, beta: Double, fittingEnabled: Bool) {        filterMinCutoff = min(5, max(0.5, minCutoff))
+    func updateFilterSettings(minCutoff: Double, beta: Double, fittingEnabled: Bool) {
+        filterMinCutoff = min(5, max(0.5, minCutoff))
         filterBeta = min(0.1, max(0, beta))
         self.fittingEnabled = fittingEnabled
 
@@ -840,7 +926,11 @@ final class CanvasView: UIView {
         UserDefaults.standard.set(fittingEnabled, forKey: "ink.fittingEnabled")
 
         smoothingPipeline = makeSmoothingPipeline()
-        completedImage = makeCompletedImage(adding: nil)
+        if useMetal {
+            metalView?.invalidateCache()
+        } else {
+            completedImage = makeCompletedImage(adding: nil)
+        }
         clearPrediction()
         updateActiveLayer()
         setNeedsDisplay()
@@ -857,6 +947,7 @@ final class CanvasView: UIView {
         completedStrokes.removeAll()
         activeStroke = nil
         completedImage = nil
+        metalView?.invalidateCache()
         updateActiveLayer()
         setNeedsDisplay()
     }

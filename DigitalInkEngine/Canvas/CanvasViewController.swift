@@ -10,6 +10,7 @@ final class CanvasViewController: UIViewController {
     private let filterButton = UIButton(type: .system)
     private let tuneButton = UIButton(type: .system)
     private let brushButton = UIButton(type: .system)
+    private let metalButton = UIButton(type: .system)
     private let snapshotButton = UIButton(type: .system)
     private var hudTimer: Timer?
 
@@ -27,9 +28,10 @@ final class CanvasViewController: UIViewController {
         configureButton(filterButton, title: "Filter On", identifier: "filterButton", action: #selector(toggleFilter))
         configureButton(tuneButton, title: "Tune", identifier: "filterSettingsButton", action: #selector(showFilterSettings))
         configureButton(brushButton, title: "Brush", identifier: "brushButton", action: #selector(showBrushPicker))
+        configureButton(metalButton, title: "Metal", identifier: "metalButton", action: #selector(toggleMetal))
         configureButton(snapshotButton, title: "Snapshot", identifier: "snapshotButton", action: #selector(saveSnapshot))
 
-        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, brushButton, filterButton, tuneButton, benchmarksButton])
+        let toolbar = UIStackView(arrangedSubviews: [recordButton, replayButton, clearButton, brushButton, filterButton, tuneButton, metalButton, benchmarksButton])
         toolbar.axis = .horizontal
         toolbar.spacing = 6
         toolbar.translatesAutoresizingMaskIntoConstraints = false
@@ -61,6 +63,7 @@ final class CanvasViewController: UIViewController {
 
         startHUD()
         updateFilterButtonTitle()
+        updateMetalButtonTitle()
     }
 
     deinit {
@@ -123,6 +126,21 @@ final class CanvasViewController: UIViewController {
 
     private func updateFilterButtonTitle() {
         filterButton.setTitle(canvasView.isSmoothingEnabled ? "Filter On" : "Filter Off", for: .normal)
+    }
+
+    @objc private func toggleMetal() {
+        guard canvasView.isMetalAvailable else { return }
+        canvasView.toggleMetal()
+        updateMetalButtonTitle()
+    }
+
+    private func updateMetalButtonTitle() {
+        if !canvasView.isMetalAvailable {
+            metalButton.setTitle("Metal N/A", for: .normal)
+            metalButton.isEnabled = false
+        } else {
+            metalButton.setTitle(canvasView.isMetalEnabled ? "Metal On" : "Metal Off", for: .normal)
+        }
     }
 
     @objc private func showFilterSettings() {

@@ -1,0 +1,126 @@
+import UIKit
+import MetalKit
+import InkCore
+
+final class InkMetalView: MTKView, MTKViewDelegate {
+    private let brushLibrary: BrushLibrary
+    private let renderer: InkMetalRenderer
+    private let commandQueue: MTLCommandQueue
+
+    private var completed: [InkStroke] = []
+    private var active: InkStroke?
+    private var predicted: InkStroke?
+    private var meshCache: [UUID: StrokeMesh] = [:]
+    private var pageSize: SIMD2<Float> = .zero
+
+    init?(frame: CGRect, brushLibrary: BrushLibrary) {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let library = device.makeDefaultLibrary(),
+              let commandQueue = device.makeCommandQueue(),
+              let renderer = try? InkMetalRenderer(device: device, library: library) else {
+            return nil
+        }
+
+        self.brushLibrary = brushLibrary
+        self.commandQueue = commandQueue
+        self.renderer = renderer
+
+        super.init(frame: frame, device: device)
+
+        delegate = self
+        colorPixelFormat = .bgra8Unorm
+        clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        isOpaque = false
+        backgroundColor = .clear
+        layer.isOpaque = false
+        enableSetNeedsDisplay = true
+        isPaused = true
+        framebufferOnly = true
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func update(completed: [InkStroke], active: InkStroke?, predicted: InkStroke?) {
+        self.completed = completed
+        self.active = active
+        self.predicted = predicted
+
+        let ids = Set(completed.map(\.id))
+        meshCache = meshCache.filter { ids.contains($0.key) }
+        setNeedsDisplay()
+    }
+
+    func invalidateCache() {
+        meshCache.removeAll()
+        setNeedsDisplay()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        pageSize = SIMD2<Float>(Float(bounds.width), Float(bounds.height))
+        setNeedsDisplay()
+    }
+
+    func draw(in view: MTKView) {
+        guard pageSize.x > 0, pageSize.y > 0,
+              let descriptor = currentRenderPassDescriptor,
+              let drawable = currentDrawable,
+              let commandBuffer = commandQueue.makeCommandBuffer() else {
+            return
+        }
+
+        var metalStrokes: [MetalStroke] = []
+        for stroke in completed {
+            let mesh: StrokeMesh
+            if let cached = meshCache[stroke.id] {
+                mesh = cached
+            } else {
+                guard let built = buildMesh(for: stroke) else { continue }
+                meshCache[stroke.id] = built
+                mesh = built
+            }
+            metalStrokes.append(MetalStroke(mesh: mesh, color: color(for: stroke)))
+        }
+
+        if let active, let mesh = buildMesh(for: active) {
+            metalStrokes.append(MetalStroke(mesh: mesh, color: color(for: active)))
+        }
+        if let predicted, let mesh = buildMesh(for: predicted) {
+            metalStrokes.append(MetalStroke(mesh: mesh, color: color(for: predicted)))
+        }
+
+        renderer.render(
+            strokes: metalStrokes,
+            pageSize: pageSize,
+            descriptor: descriptor,
+            commandBuffer: commandBuffer
+        )
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+    }
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        setNeedsDisplay()
+    }
+
+    private func buildMesh(for stroke: InkStroke) -> StrokeMesh? {
+        let configuration = brushLibrary.configuration(for: stroke.brushID)
+        let samples = BrushEngine.samples(for: stroke, configuration: configuration)
+        guard !samples.isEmpty else { return nil }
+        return StrokeMeshBuilder.build(samples: samples)
+    }
+
+    private func color(for stroke: InkStroke) -> SIMD4<Float> {
+        let configuration = brushLibrary.configuration(for: stroke.brushID)
+        return SIMD4<Float>(
+            stroke.color.red,
+            stroke.color.green,
+            stroke.color.blue,
+            configuration.opacity
+        )
+    }
+}

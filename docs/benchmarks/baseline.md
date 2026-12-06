@@ -123,3 +123,11 @@ xcodebuild -project DigitalInkEngine.xcodeproj -scheme DigitalInkEngine \
 - 诊断：FPS 119.95；帧 p95 8.34 ms；最近 180 帧 max 8.34 ms；事件 p95 2.36 ms；采样率 240/s；采样缺口 0。
 - Pencil 颗粒纹理未在 CG 阶段实现，按计划留到阶段 6 的 GPU 笔刷；当前用低透明度 + 压力响应区分。
 - BrushEngine 宽度语义：`InkStroke.width = configuration.baseWidth × 用户宽度倍数`；`BrushEngine` 以 `stroke.width/baseWidth` 作为缩放。
+
+## 阶段 5 Metal 基础管线（2026-12-06）
+
+- Metal 主路径默认开启；用户确认笔迹正常显示，Metal On/Off 切换后位置/宽度一致，无黑底/缺笔/闪烁。
+- HUD：FPS 118.6；帧 p95 8.34 ms；最近 180 帧 max 17.8 ms；丢帧 28；事件处理 p95 0.22 ms（Metal 下活动笔迹不在触摸回调里走 CG 路径）。
+- 真机快照：`artifacts/screenshots/stage5-metal.png`，21 笔 / 5,058 采样。
+- 自动化：`RendererSmokeTests.testHostShaderRendersStrokeMesh`、`MetalCGSnapshotTests.testMetalAndCGBoundsMatch` 通过（位置包围盒误差 ≤2 px）。
+- 已知问题：半透明荧光笔的网格由重叠三角形/圆盘组成，Metal alpha 混合会在重叠处加深，快照中出现规律条纹；阶段 6 用单次覆盖（stencil/离屏 mask）修复。
