@@ -32,8 +32,11 @@ R_i       = p_i - normal_i * w_i / 2
 - `StrokeMeshBuilderTests`：直线、单点、重复点、急转弯、确定性。
 - `JoinCapTests`：圆角 cap 外扩、转角 join 顶点增加、极锐角索引有效。
 - `IncrementalMeshTests`：增量与全量重建逐顶点/索引一致；旧快照不被后续 append 修改；并发 snapshot 不崩溃；10k 点构建。
-- 10,000 点正弦路径构建（模拟器）：**17.4 ms**（`MESH_10K_SECONDS=0.01738`）。
+- 10,000 点正弦路径构建（模拟器）：**17.4–18.4 ms**（`MESH_10K_SECONDS` / `GEOMETRY_10K_MS`）。
+- 10,000 点正弦路径构建（iPad Pro 11 英寸第 2 代真机）：**25.76 ms**，超过 16 ms 阈值。
+- 因真机 10k 重建超过 16 ms，S4-7 触发：已实现 `BackgroundMeshFinalizer`（后台串行队列、generation 取消、主线程回调），并通过完成/取消/最新代次测试。
 - 线程模型：`NSLock` 保护 append/finalize/snapshot；snapshot 返回值类型，后台可安全读取。
+- 缓冲：`StrokeVertexLayout` 提供 stride/offset；`reserveCapacity(sampleCount:)` 预留 samples/vertices/indices 容量，`bufferStats()` 可验证容量不收缩。
 
 ## 已知限制
 

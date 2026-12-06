@@ -49,6 +49,36 @@ public final class StrokeMeshBuilder {
         return snapshotLocked()
     }
 
+    public struct BufferStats: Equatable {
+        public var sampleCount: Int
+        public var vertexCount: Int
+        public var indexCount: Int
+        public var vertexCapacity: Int
+        public var indexCapacity: Int
+    }
+
+    public func bufferStats() -> BufferStats {
+        lock.lock()
+        defer { lock.unlock() }
+        return BufferStats(
+            sampleCount: samples.count,
+            vertexCount: vertices.count,
+            indexCount: indices.count,
+            vertexCapacity: vertices.capacity,
+            indexCapacity: indices.capacity
+        )
+    }
+
+    public func reserveCapacity(sampleCount: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard sampleCount > 0 else { return }
+        samples.reserveCapacity(sampleCount)
+        pairIndices.reserveCapacity(sampleCount)
+        vertices.reserveCapacity(sampleCount * 2 + 256)
+        indices.reserveCapacity(sampleCount * 6 + 512)
+    }
+
     public static func build(
         samples: [BrushSample],
         capSegments: Int = 8,

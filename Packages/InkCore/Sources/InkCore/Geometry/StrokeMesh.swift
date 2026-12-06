@@ -56,3 +56,11 @@ public struct StrokeMesh: Equatable {
         self.bounds = StrokeMeshBounds(vertices: vertices)
     }
 }
+
+public enum StrokeVertexLayout {
+    public static let stride = MemoryLayout<StrokeVertex>.stride
+    public static let positionOffset = MemoryLayout<StrokeVertex>.offset(of: \.position) ?? 0
+    public static let uvOffset = MemoryLayout<StrokeVertex>.offset(of: \.uv) ?? 0
+    public static let widthOffset = MemoryLayout<StrokeVertex>.offset(of: \.width) ?? 0
+    public static let indexSize = MemoryLayout<UInt32>.size
+}

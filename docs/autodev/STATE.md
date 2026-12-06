@@ -3,7 +3,7 @@ plan: docs/plans/2026-12-04-digital-ink-engine.md
 plan_hash: 8b9482f9353553826571519107394eda28be366bf6c9dfe84b4d5ceb964dec6a
 updated: 2026-12-04
 status: running
-current_stage: 4A
+current_stage: 5
 delivery: push-merge
 ---
 
@@ -30,8 +30,8 @@ delivery: push-merge
 | 2B | P1 预测、回归与调参 | done | 3190c78 | 预测层无闪烁/拖尾；Tune 面板可用；录制 25 笔/1,471 点/13.39s，无预测点残留、无重叠；golden 测试通过；帧 p95 8.34ms |
 | 3 | P2 笔刷引擎 | done | 1dd1b1e | 5 种笔刷用户确认可区分；压力/速度/倾斜测试通过；笔刷/宽度持久化（Preferences 证据）；帧 p95 8.34ms；Pencil 颗粒留阶段 6 |
 | 4A | P3-A1 几何核心 | done | d8d126c | 54 个测试通过；增量=全量；圆角 cap/join、退化/急转弯、并发 snapshot；10k 点构建 17.4ms（模拟器） |
-| 4B | P3-A2 缓冲、基准与后台 finalize | in_progress | — | — |
-| 5 | P3-B1 Metal 基础管线 | pending | — | — |
+| 4B | P3-A2 缓冲、基准与后台 finalize | done | 待填 | BufferLayout/GeometryGolden 通过；10k 真机 25.76ms；BackgroundMeshFinalizer 完成/取消/最新代次测试通过 |
+| 5 | P3-B1 Metal 基础管线 | in_progress | — | — |
 | 6 | P3-B2 GPU 笔刷基础 | pending | — | — |
 | 7 | P3-B3 GPU 笔刷进阶与 Metal-only 验收 | pending | — | — |
 | 8 | P3-B4 分块缓存基础 | pending | — | — |
@@ -71,6 +71,8 @@ delivery: push-merge
 | 2026-12-06 | 3 | `InkStroke.width` 表示 baseWidth × 用户倍数；BrushEngine 用 stroke.width/baseWidth 缩放 | 兼容已有轨迹与用户宽度设置 |
 | 2026-12-06 | 3 | 压力统一归一化为 `touch.force / maximumPossibleForce` | 笔刷曲线以 0–1 压力为输入 |
 | 2026-12-06 | 3 | Pencil 颗粒纹理延后到阶段 6 | CG 阶段先保证 5 笔刷宽度/透明度/压力差异，GPU 阶段实现纹理 |
+| 2026-12-06 | 4B | 真机 10k 重建 25.76ms > 16ms，启用 BackgroundMeshFinalizer | 避免笔画结束时主线程几何重建造成掉帧；后续 Metal 路径使用该接口 |
+| 2026-12-06 | 4B | Join 使用圆角扇面，未实现 Miter Limit | 默认圆角避免尖刺；Miter 留到需要时再补 |
 
 ## 阻塞
 
@@ -86,6 +88,7 @@ delivery: push-merge
 - 阶段 2A 单次事件 max 28.8 ms，位于笔画结束缓存合成路径；阶段 2B 仍偶发 24–46 ms，阶段 3 优化。
 - 阶段 2B：拖尾/闪烁已修复，用户确认。
 - 阶段 3：Pencil 颗粒纹理留到阶段 6；当前用透明度/压力区分。
+- 阶段 4B：BackgroundMeshFinalizer 已实现但尚未接入渲染路径；阶段 5/6 接入。
 
 ## 恢复说明
 
